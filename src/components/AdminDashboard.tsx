@@ -49,6 +49,8 @@ import {
 import { DEFAULT_LOGO_SVG, DEFAULT_UPI_QR_SVG } from '../lib/seedData';
 import {
   idbDelete,
+  idbGet,
+  idbGetAll,
   idbPut,
   idbReplaceAll,
   measureAwrShopStorage,
@@ -80,7 +82,7 @@ const SIDEBAR_TABS: { key: AdminTab; label: string; Icon: typeof Box }[] = [
   { key: 'reviews', label: 'Reviews', Icon: Star },
   { key: 'orders', label: 'Orders', Icon: Receipt },
   { key: 'pages', label: 'Store Pages', Icon: FileText },
-  { key: 'cloud', label: 'GitHub & Netlify', Icon: CloudUpload },
+  { key: 'cloud', label: 'Cloud Sync', Icon: CloudUpload },
 ];
 
 export function AdminDashboard({
@@ -303,6 +305,7 @@ export function AdminDashboard({
     setGenForm((prev) => ({ ...prev, newPassword: '' }));
     await onReload();
     onToast('Settings saved', 'success');
+    await autoPushLatestToGitHub();
   };
 
   const saveBanner = async (e: React.FormEvent) => {
@@ -326,6 +329,7 @@ export function AdminDashboard({
     setHeroImage('');
     await onReload();
     onToast(existing ? 'Banner updated' : 'Banner added', 'success');
+    await autoPushLatestToGitHub();
   };
 
   const moveBanner = async (id: string, dir: number) => {
@@ -338,6 +342,7 @@ export function AdminDashboard({
       await idbPut('heroSlides', { ...list[i], order: i });
     }
     await onReload();
+    await autoPushLatestToGitHub();
   };
 
   const saveCategory = async (e: React.FormEvent) => {
@@ -356,6 +361,7 @@ export function AdminDashboard({
     setCatImage('');
     await onReload();
     onToast(existing ? 'Category updated' : 'Category added', 'success');
+    await autoPushLatestToGitHub();
   };
 
   const addSubcategory = async (e: React.FormEvent) => {
@@ -369,6 +375,7 @@ export function AdminDashboard({
     setSubName('');
     await onReload();
     onToast(`Added "${subName.trim()}" to ${cat.name}`, 'success');
+    await autoPushLatestToGitHub();
   };
 
   const moveCategory = async (id: string, dir: number) => {
@@ -381,6 +388,7 @@ export function AdminDashboard({
       await idbPut('categories', { ...list[i], order: i });
     }
     await onReload();
+    await autoPushLatestToGitHub();
   };
 
   const moveSub = async (cat: Category, idx: number, dir: number) => {
@@ -390,6 +398,7 @@ export function AdminDashboard({
     [next[idx], next[target]] = [next[target], next[idx]];
     await idbPut('categories', { ...cat, subcategories: next });
     await onReload();
+    await autoPushLatestToGitHub();
   };
 
   const deleteSub = async (cat: Category, idx: number) => {
@@ -397,6 +406,7 @@ export function AdminDashboard({
     await idbPut('categories', { ...cat, subcategories: next });
     await onReload();
     onToast('Sub-category removed', 'info');
+    await autoPushLatestToGitHub();
   };
 
   const saveProduct = async (e: React.FormEvent) => {
@@ -428,6 +438,7 @@ export function AdminDashboard({
     setPrdImgs(['', '', '']);
     await onReload();
     onToast(existing ? 'Product updated' : 'Product added', 'success');
+    await autoPushLatestToGitHub();
   };
 
   const startEditProduct = (p: Product) => {
@@ -454,6 +465,53 @@ export function AdminDashboard({
     });
     await onReload();
     onToast('Store pages updated', 'success');
+    await autoPushLatestToGitHub();
+  };
+
+  const autoPushLatestToGitHub = async () => {
+    const token = ghToken.trim() || getSavedGitHubToken();
+    const cfg = ghConfig.owner && ghConfig.repo ? ghConfig : settings.github;
+    if (!token || !cfg?.owner || !cfg?.repo) return;
+    try {
+      const freshSettings =
+        (await idbGet<SiteSettings>('settings', 'site_settings')) || settings;
+      const freshHero = (await idbGetAll<HeroSlide>('heroSlides')).sort(
+        (a, b) => (a.order ?? 999) - (b.order ?? 999)
+      );
+      const freshAds = (await idbGetAll<AwrShopSnapshot['adBanners'][number]>('adBanners')).sort(
+        (a, b) => (a.order ?? 999) - (b.order ?? 999)
+      );
+      const freshCats = (await idbGetAll<Category>('categories')).sort(
+        (a, b) => (a.order ?? 999) - (b.order ?? 999)
+      );
+      const freshProds = await idbGetAll<Product>('products');
+      const freshReviews = (await idbGetAll<Review>('reviews')).sort(
+        (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+      );
+      const snapshot: AwrShopSnapshot = {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        settings: {
+          ...freshSettings,
+          adminPasswordHash: '',
+          github: cfg,
+        },
+        heroSlides: freshHero,
+        adBanners: freshAds,
+        categories: freshCats,
+        products: freshProds,
+        reviews: freshReviews,
+      };
+      await pushToGitHubApi(cfg, token, snapshot);
+      onToast('Synced online to GitHub', 'info');
+    } catch (err) {
+      onToast(
+        err instanceof Error
+          ? `Saved locally · GitHub sync failed: ${err.message}`
+          : 'Saved locally · GitHub sync failed',
+        'error'
+      );
+    }
   };
 
   const saveGitHubSettings = async () => {
@@ -957,6 +1015,7 @@ export function AdminDashboard({
                           await idbDelete('heroSlides', h.id);
                           await onReload();
                           onToast('Banner removed', 'info');
+                          await autoPushLatestToGitHub();
                         }}
                         className="p-1.5 text-terracotta hover:bg-red-50 rounded-lg cursor-pointer"
                         aria-label="Delete banner"
@@ -1117,6 +1176,7 @@ export function AdminDashboard({
                             await idbDelete('categories', c.id);
                             await onReload();
                             onToast('Category deleted', 'info');
+                            await autoPushLatestToGitHub();
                           }}
                           className="p-1.5 text-terracotta hover:bg-red-50 rounded-lg cursor-pointer"
                           aria-label="Delete"
@@ -1360,6 +1420,7 @@ export function AdminDashboard({
                         await idbDelete('products', p.id);
                         await onReload();
                         onToast('Product deleted', 'info');
+                        await autoPushLatestToGitHub();
                       }}
                       className="p-2 text-terracotta hover:bg-red-50 rounded-lg cursor-pointer"
                       aria-label="Delete product"
@@ -1399,6 +1460,7 @@ export function AdminDashboard({
                             await idbPut('reviews', { ...r, status: 'approved' });
                             await onReload();
                             onToast('Review approved', 'success');
+                            await autoPushLatestToGitHub();
                           }}
                           className="px-2.5 py-1 rounded-lg bg-sage text-white text-xs font-semibold cursor-pointer"
                         >
@@ -1431,6 +1493,7 @@ export function AdminDashboard({
                           await idbDelete('reviews', r.id);
                           await onReload();
                           onToast('Review deleted', 'info');
+                          await autoPushLatestToGitHub();
                         }}
                         className="p-1.5 text-terracotta hover:bg-red-50 rounded-lg cursor-pointer"
                       >
@@ -1453,6 +1516,7 @@ export function AdminDashboard({
                           setEditingRevId(null);
                           await onReload();
                           onToast('Review updated', 'success');
+                          await autoPushLatestToGitHub();
                         }}
                         className="px-3 py-1.5 rounded-xl btn-primary text-white text-xs font-semibold cursor-pointer"
                       >
@@ -1475,6 +1539,7 @@ export function AdminDashboard({
                           setReplyRevId(null);
                           await onReload();
                           onToast('Reply saved', 'success');
+                          await autoPushLatestToGitHub();
                         }}
                         className="px-3 py-1.5 rounded-xl btn-accent text-white text-xs font-semibold cursor-pointer"
                       >
@@ -1598,21 +1663,34 @@ export function AdminDashboard({
             </form>
           )}
 
-          {/* Tab 8: Free GitHub JSON Database + Netlify Deployment */}
+          {/* Tab 8: Cloud Sync (Free GitHub JSON Database + Vercel) */}
           {tab === 'cloud' && (
             <div className="max-w-3xl space-y-5">
               <div className="bg-white rounded-3xl p-5 shadow-card space-y-4">
-                <div>
-                  <h3 className="font-display text-2xl font-bold text-tealDeep">
-                    Free GitHub JSON Database
-                  </h3>
-                  <p className="text-xs text-muted mt-1 leading-relaxed">
-                    Store your compressed catalog in a free GitHub repository as{' '}
-                    <code className="bg-canvas px-1.5 py-0.5 rounded">
-                      data/awrshop-db.json
-                    </code>
-                    . Visitors read the live catalog directly with zero server fees.
-                  </p>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-display text-2xl font-bold text-tealDeep">
+                      Cloud Sync (GitHub JSON Database)
+                    </h3>
+                    <p className="text-xs text-muted mt-1 leading-relaxed">
+                      Stores your compressed catalog in GitHub as{' '}
+                      <code className="bg-canvas px-1.5 py-0.5 rounded">
+                        data/awrshop-db.json
+                      </code>{' '}
+                      so mobile and desktop always show the same live store.
+                    </p>
+                  </div>
+                  <span
+                    className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border ${
+                      ghToken.trim() || getSavedGitHubToken()
+                        ? 'bg-sage/10 text-sage border-sage/30'
+                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                    }`}
+                  >
+                    {ghToken.trim() || getSavedGitHubToken()
+                      ? 'Auto-sync active on this device'
+                      : 'Local-only on this device'}
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1766,31 +1844,32 @@ export function AdminDashboard({
                 </div>
               </div>
 
-              {/* Free Netlify + GitHub Launch Guide */}
+              {/* Cross-device sync guide */}
               <div className="bg-white rounded-3xl p-5 shadow-card space-y-2.5 text-sm text-ink/85 leading-relaxed">
                 <h4 className="font-display text-lg font-bold text-tealDeep">
-                  Deploy Free on Netlify + GitHub
+                  Keep Mobile &amp; Desktop in Sync (Vercel + GitHub)
                 </h4>
                 <ol className="list-decimal pl-5 space-y-1.5 text-xs sm:text-sm">
                   <li>
-                    Push this project folder to a free public GitHub repository
-                    (Netlify config <code className="bg-canvas px-1 rounded">netlify.toml</code>{' '}
-                    and <code className="bg-canvas px-1 rounded">public/_redirects</code> are already included).
-                  </li>
-                  <li>
-                    Log in to <strong>Netlify</strong> → <strong>Add new site</strong> →{' '}
-                    <strong>Import from GitHub</strong>. Leave build command as{' '}
-                    <code className="bg-canvas px-1 rounded">npm run build</code> and publish
-                    directory as <code className="bg-canvas px-1 rounded">dist</code>.
-                  </li>
-                  <li>
-                    Click <strong>Deploy</strong>. Your store goes live online with HTTPS and
-                    working product share links (<code className="bg-canvas px-1 rounded">/?product=id</code>).
-                  </li>
-                  <li>
                     Create a GitHub Fine-Grained Token with{' '}
-                    <strong>Contents: Read &amp; Write</strong> for your repo, enter it above,
-                    and click <strong>Push to GitHub</strong> whenever you add/edit products.
+                    <strong>Contents: Read &amp; Write</strong> on{' '}
+                    <code className="bg-canvas px-1 rounded">
+                      AwrShop/awrshop-website
+                    </code>
+                    .
+                  </li>
+                  <li>
+                    For security, the token is stored only in your browser — paste it above{' '}
+                    <strong>once on each device</strong> where you edit Admin (mobile and desktop),
+                    then click <strong>Save Config</strong>.
+                  </li>
+                  <li>
+                    Click <strong>Push to GitHub</strong> once after setup. Every future Admin save
+                    on that device will auto-sync online immediately.
+                  </li>
+                  <li>
+                    Visitors on desktop and mobile automatically load the latest live catalog from
+                    GitHub without needing any token.
                   </li>
                 </ol>
               </div>

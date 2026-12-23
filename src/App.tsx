@@ -127,6 +127,18 @@ export default function App() {
           ...(rawSettings.socials || {}),
           dialer: 'tel:9059085972',
         },
+        github: {
+          owner: rawSettings.github?.owner?.trim() || 'AwrShop',
+          repo:
+            !rawSettings.github?.repo?.trim() ||
+            rawSettings.github.repo.trim() === 'Awrshop'
+              ? 'awrshop-website'
+              : rawSettings.github.repo.trim(),
+          branch: rawSettings.github?.branch?.trim() || 'main',
+          filePath:
+            rawSettings.github?.filePath?.trim() || 'data/awrshop-db.json',
+          autoLoadPublic: rawSettings.github?.autoLoadPublic ?? true,
+        },
         pages: {
           about: {
             ...SEED_SETTINGS.pages.about,
@@ -296,6 +308,46 @@ export default function App() {
       mounted = false;
     };
   }, [reloadState]);
+
+  // Re-sync live catalog when returning to this tab (unless actively editing in Admin)
+  useEffect(() => {
+    const syncOnFocus = async () => {
+      if (document.visibilityState !== 'visible' || adminOpen) return;
+      if (
+        !settings.github?.autoLoadPublic ||
+        !settings.github?.owner ||
+        !settings.github?.repo
+      ) {
+        return;
+      }
+      try {
+        const remote = await fetchPublicGitHubSnapshot(settings.github);
+        if (!remote) return;
+        await idbPut('settings', {
+          ...settings,
+          ...remote.settings,
+          adminPasswordHash:
+            remote.settings?.adminPasswordHash || settings.adminPasswordHash,
+          id: 'site_settings',
+        });
+        if (remote.heroSlides?.length)
+          await idbReplaceAll('heroSlides', remote.heroSlides);
+        if (remote.adBanners?.length)
+          await idbReplaceAll('adBanners', remote.adBanners);
+        if (remote.categories?.length)
+          await idbReplaceAll('categories', remote.categories);
+        if (remote.products?.length)
+          await idbReplaceAll('products', remote.products);
+        if (remote.reviews?.length)
+          await idbReplaceAll('reviews', remote.reviews);
+        await reloadState();
+      } catch {
+        // Ignore transient offline/rate-limit errors
+      }
+    };
+    document.addEventListener('visibilitychange', syncOnFocus);
+    return () => document.removeEventListener('visibilitychange', syncOnFocus);
+  }, [adminOpen, reloadState, settings]);
 
   // Hero autoplay
   useEffect(() => {

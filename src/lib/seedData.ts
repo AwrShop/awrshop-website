@@ -165,7 +165,7 @@ export const SEED_SETTINGS: SiteSettings = {
   },
   github: {
     owner: 'AwrShop',
-    repo: 'Awrshop',
+    repo: 'awrshop-website',
     branch: 'main',
     filePath: 'data/awrshop-db.json',
     autoLoadPublic: true,

@@ -55,6 +55,38 @@ export async function fetchPublicGitHubSnapshot(
   config: GitHubConfig
 ): Promise<AwrShopSnapshot | null> {
   if (!config.owner?.trim() || !config.repo?.trim()) return null;
+  const owner = config.owner.trim();
+  const repo = config.repo.trim();
+  const branch = (config.branch || 'main').trim();
+  const filePath = (config.filePath || 'data/awrshop-db.json')
+    .replace(/^\/+/, '')
+    .trim();
+
+  // 1. Try GitHub Contents API first (no 5-minute raw CDN cache lag)
+  try {
+    const apiRes = await fetch(
+      `https://api.github.com/repos/${owner}/${repo}/contents/${filePath}?ref=${encodeURIComponent(
+        branch
+      )}&t=${Date.now()}`,
+      {
+        headers: { Accept: 'application/vnd.github+json' },
+        cache: 'no-store',
+      }
+    );
+    if (apiRes.ok) {
+      const meta = (await apiRes.json()) as { content?: string };
+      if (meta.content) {
+        const parsed = JSON.parse(decodeBase64Utf8(meta.content)) as AwrShopSnapshot;
+        if (parsed && Array.isArray(parsed.products)) {
+          return parsed;
+        }
+      }
+    }
+  } catch {
+    // Fall back to raw URL below
+  }
+
+  // 2. Fallback to raw.githubusercontent.com
   const url = `${getPublicRawUrl(config)}?t=${Date.now()}`;
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) return null;
