@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   MessageCircle,
@@ -20,6 +20,7 @@ interface CartDrawerProps {
   onClose: () => void;
   onUpdateQty: (productId: string, delta: number) => void;
   onPlaceOrder: (order: Omit<Order, 'id' | 'createdAt' | 'status'>) => Promise<void>;
+  onRequireLogin: () => void;
   onToast: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -37,6 +38,7 @@ export function CartDrawer({
   onClose,
   onUpdateQty,
   onPlaceOrder,
+  onRequireLogin,
   onToast,
 }: CartDrawerProps) {
   const [step, setStep] = useState<'cart' | 'checkout'>('cart');
@@ -46,6 +48,18 @@ export function CartDrawer({
   const [payMethod, setPayMethod] = useState<'COD' | 'UPI'>('COD');
   const [utr, setUtr] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open || !currentUser) return;
+    setName(currentUser.name || '');
+    setMobile(currentUser.mobile || '');
+    try {
+      const savedAddr = localStorage.getItem(`awrshop_addr_${currentUser.mobile}`);
+      if (savedAddr) setAddress(savedAddr);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [open, currentUser]);
 
   if (!open) return null;
 
@@ -68,7 +82,34 @@ export function CartDrawer({
     `${settings.brandName} Order`
   )}`;
 
+  const ensureLoggedIn = (): boolean => {
+    if (!currentUser) {
+      onToast('Please login to place an order', 'info');
+      onRequireLogin();
+      return false;
+    }
+    return true;
+  };
+
   const handleWhatsAppOrder = () => {
+    if (!ensureLoggedIn()) return;
+    const custName = (name.trim() || currentUser?.name || '').trim();
+    const custMobile = (mobile.trim() || currentUser?.mobile || '').trim();
+    const custAddress = address.trim();
+    if (!custAddress) {
+      setName(custName);
+      setMobile(custMobile);
+      setStep('checkout');
+      onToast('Please enter your delivery address before sending on WhatsApp', 'info');
+      return;
+    }
+    try {
+      if (currentUser?.mobile) {
+        localStorage.setItem(`awrshop_addr_${currentUser.mobile}`, custAddress);
+      }
+    } catch {
+      // Ignore storage errors
+    }
     const orderId = 'FC' + Date.now().toString().slice(-6);
     const divider = '━━━━━━━━━━━━━━━━';
     const itemBlocks = items.map(
@@ -91,17 +132,11 @@ export function CartDrawer({
       divider,
       `💰 *GRAND TOTAL : ${formatCurrency(total)}*`,
       divider,
+      `👤 *Name:* ${custName}`,
+      `📞 *Mobile:* ${custMobile}`,
+      `📍 *Address:* ${custAddress}`,
+      `💳 *Payment:* ${payMethod === 'UPI' ? `UPI${utr.trim() ? ` (${utr.trim()})` : ''}` : 'COD'}`,
     ];
-    const custName = (name.trim() || currentUser?.name || '').trim();
-    const custMobile = (mobile.trim() || currentUser?.mobile || '').trim();
-    if (custName || custMobile || address.trim()) {
-      if (custName) lines.push(`👤 *Name:* ${custName}`);
-      if (custMobile) lines.push(`📞 *Mobile:* ${custMobile}`);
-      if (address.trim()) lines.push(`📍 *Address:* ${address.trim()}`);
-      if (payMethod === 'UPI') {
-        lines.push(`💳 *Payment:* UPI${utr.trim() ? ` (${utr.trim()})` : ''}`);
-      }
-    }
     const waPhone = formatWhatsAppPhone(settings.whatsappNumber);
     const url = `https://wa.me/${waPhone}?text=${encodeURIComponent(lines.join('\n'))}`;
     const link = document.createElement('a');
@@ -122,13 +157,22 @@ export function CartDrawer({
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!ensureLoggedIn()) return;
     if (!items.length || submitting) return;
+    const custAddress = address.trim();
+    try {
+      if (currentUser?.mobile && custAddress) {
+        localStorage.setItem(`awrshop_addr_${currentUser.mobile}`, custAddress);
+      }
+    } catch {
+      // Ignore storage errors
+    }
     setSubmitting(true);
     try {
       await onPlaceOrder({
-        customerName: name.trim() || currentUser?.name || 'Guest',
-        mobile: mobile.trim(),
-        address: address.trim(),
+        customerName: name.trim() || currentUser?.name || 'Customer',
+        mobile: mobile.trim() || currentUser?.mobile || '',
+        address: custAddress,
         items: [...items],
         total,
         paymentMethod:
@@ -139,7 +183,6 @@ export function CartDrawer({
             : 'COD',
       });
       setStep('cart');
-      setAddress('');
       setUtr('');
     } finally {
       setSubmitting(false);
@@ -147,6 +190,7 @@ export function CartDrawer({
   };
 
   const openCheckout = () => {
+    if (!ensureLoggedIn()) return;
     setName(currentUser?.name || name);
     setMobile(currentUser?.mobile || mobile);
     setStep('checkout');

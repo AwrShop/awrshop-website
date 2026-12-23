@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ShieldCheck, UserCheck, X } from 'lucide-react';
+import { Eye, EyeOff, ShieldCheck, UserCheck, X } from 'lucide-react';
 import type { AuthUser } from '../types';
 
 interface AuthModalProps {
@@ -37,6 +37,9 @@ export function AuthModal({
   const [regPass, setRegPass] = useState('');
   const [adminPass, setAdminPass] = useState('');
   const [adminError, setAdminError] = useState('');
+  const [showLoginPass, setShowLoginPass] = useState(false);
+  const [showRegPass, setShowRegPass] = useState(false);
+  const [showAdminPass, setShowAdminPass] = useState(false);
 
   if (!open) return null;
 
@@ -185,16 +188,30 @@ export function AuthModal({
                   placeholder="Mobile Number"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm focus:outline-none focus:border-tealDeep"
                 />
-                <input
-                  type="password"
-                  required
-                  name="current-password"
-                  autoComplete="current-password"
-                  value={loginPass}
-                  onChange={(e) => setLoginPass(e.target.value)}
-                  placeholder="Password"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm focus:outline-none focus:border-tealDeep"
-                />
+                <div className="relative">
+                  <input
+                    type={showLoginPass ? 'text' : 'password'}
+                    required
+                    name="current-password"
+                    autoComplete="current-password"
+                    value={loginPass}
+                    onChange={(e) => setLoginPass(e.target.value)}
+                    placeholder="Password"
+                    className="w-full px-3.5 py-2.5 pr-11 rounded-xl bg-canvas border border-amber-900/15 text-sm focus:outline-none focus:border-tealDeep"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowLoginPass((v) => !v)}
+                    aria-label={showLoginPass ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-tealDeep cursor-pointer"
+                  >
+                    {showLoginPass ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
                 <button
                   type="submit"
                   className="w-full py-2.5 rounded-xl btn-primary text-white text-sm font-semibold cursor-pointer"
@@ -232,16 +249,30 @@ export function AuthModal({
                 placeholder="Mobile Number"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm focus:outline-none focus:border-tealDeep"
               />
-              <input
-                type="password"
-                required
-                name="new-password"
-                autoComplete="new-password"
-                value={regPass}
-                onChange={(e) => setRegPass(e.target.value)}
-                placeholder="Create Password"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm focus:outline-none focus:border-tealDeep"
-              />
+              <div className="relative">
+                <input
+                  type={showRegPass ? 'text' : 'password'}
+                  required
+                  name="new-password"
+                  autoComplete="new-password"
+                  value={regPass}
+                  onChange={(e) => setRegPass(e.target.value)}
+                  placeholder="Create Password"
+                  className="w-full px-3.5 py-2.5 pr-11 rounded-xl bg-canvas border border-amber-900/15 text-sm focus:outline-none focus:border-tealDeep"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowRegPass((v) => !v)}
+                  aria-label={showRegPass ? 'Hide password' : 'Show password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-tealDeep cursor-pointer"
+                >
+                  {showRegPass ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
               <button
                 type="submit"
                 className="w-full py-2.5 rounded-xl btn-primary text-white text-sm font-semibold cursor-pointer"
@@ -305,15 +336,29 @@ export function AuthModal({
                 }}
                 className="space-y-3"
               >
-                <input
-                  type="password"
-                  required
-                  autoComplete="off"
-                  value={adminPass}
-                  onChange={(e) => setAdminPass(e.target.value)}
-                  placeholder="Enter Admin Password"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm focus:outline-none focus:border-tealDeep"
-                />
+                <div className="relative">
+                  <input
+                    type={showAdminPass ? 'text' : 'password'}
+                    required
+                    autoComplete="off"
+                    value={adminPass}
+                    onChange={(e) => setAdminPass(e.target.value)}
+                    placeholder="Enter Admin Password"
+                    className="w-full px-3.5 py-2.5 pr-11 rounded-xl bg-canvas border border-amber-900/15 text-sm focus:outline-none focus:border-tealDeep"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowAdminPass((v) => !v)}
+                    aria-label={showAdminPass ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-tealDeep cursor-pointer"
+                  >
+                    {showAdminPass ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
                 {adminError && (
                   <p className="text-xs font-semibold text-terracotta bg-red-50 rounded-xl p-2.5 leading-relaxed break-words">
                     {adminError}

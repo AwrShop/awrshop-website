@@ -5,6 +5,8 @@ import {
   ArrowRight,
   ArrowUp,
   Box,
+  ChevronDown,
+  ChevronUp,
   CloudUpload,
   Download,
   FileText,
@@ -58,8 +60,6 @@ import {
   DEFAULT_UPI_ID,
   DEFAULT_UPI_QR_IMAGE,
   DEFAULT_UPI_QR_SVG,
-  FRESH_VEGGIE_CATEGORIES,
-  FRESH_VEGGIE_PRODUCTS,
 } from '../lib/seedData';
 import {
   idbDelete,
@@ -177,6 +177,7 @@ export function AdminDashboard({
 
   const [cloudBusy, setCloudBusy] = useState(false);
   const [lastCompressInfo, setLastCompressInfo] = useState('');
+  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
 
   const refreshStorage = async () => {
     const report = await measureAwrShopStorage();
@@ -542,53 +543,6 @@ export function AdminDashboard({
       onToast('All items synced live across every device', 'success');
     } catch {
       onToast('Cloud sync failed. Check your connection.', 'error');
-    } finally {
-      setCloudBusy(false);
-    }
-  };
-
-  const handleLoadFreshVeggiesAndScanner = async () => {
-    setCloudBusy(true);
-    try {
-      const catMap = new Map<string, Category>();
-      for (const c of FRESH_VEGGIE_CATEGORIES) catMap.set(c.id, c);
-      for (const c of categories) {
-        if (!catMap.has(c.id)) catMap.set(c.id, c);
-      }
-      const mergedCategories = Array.from(catMap.values()).map((c, idx) => ({
-        ...c,
-        order: idx,
-      }));
-
-      const prodMap = new Map<string, Product>();
-      for (const p of products) prodMap.set(p.id, p);
-      for (const p of FRESH_VEGGIE_PRODUCTS) prodMap.set(p.id, p);
-      const mergedProducts = Array.from(prodMap.values());
-
-      const updatedSettings: SiteSettings = {
-        ...settings,
-        upiId: DEFAULT_UPI_ID,
-        upiQrImage: DEFAULT_UPI_QR_IMAGE,
-        adminPasswordHash: '',
-      };
-
-      await idbPut('settings', updatedSettings);
-      await idbReplaceAll('categories', mergedCategories);
-      await idbReplaceAll('products', mergedProducts);
-
-      await syncFullCatalogToCloud({
-        settings: updatedSettings,
-        heroSlides,
-        adBanners,
-        categories: mergedCategories,
-        products: mergedProducts,
-        reviews: allReviews,
-      });
-      await onReload();
-      await refreshStorage();
-      onToast('Added 42 Fresh Veggie boxes & PhonePe QR scanner live!', 'success');
-    } catch {
-      onToast('Could not sync fresh veggies to cloud. Check connection.', 'error');
     } finally {
       setCloudBusy(false);
     }
@@ -1628,54 +1582,139 @@ export function AdminDashboard({
                   No orders yet.
                 </div>
               ) : (
-                orders.map((o) => (
-                  <div
-                    key={o.id}
-                    className="bg-white rounded-2xl p-4 shadow-card space-y-2 border border-amber-900/10"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <span className="font-bold text-sm text-tealDeep">
-                          #{o.id}
-                        </span>{' '}
-                        <span className="text-xs text-muted">
-                          {o.customerName || 'Guest'}
-                          {o.mobile ? ` · ${o.mobile}` : ''}
-                        </span>
-                      </div>
-                      <select
-                        value={o.status}
-                        onChange={async (e) => {
-                          const nextStatus = e.target.value as Order['status'];
-                          await idbPut('orders', {
-                            ...o,
-                            status: nextStatus,
-                          });
-                          await onReload();
-                          try {
-                            await updateCloudOrderStatus(o.id, nextStatus);
-                          } catch {
-                            // Local-only order not present in cloud
+                orders.map((o) => {
+                  const isOpen = expandedOrderId === o.id;
+                  const itemsList = Array.isArray(o.items) ? o.items : [];
+                  return (
+                    <div
+                      key={o.id}
+                      className="bg-white rounded-2xl shadow-card border border-amber-900/10 overflow-hidden"
+                    >
+                      <div className="p-4 flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedOrderId((prev) =>
+                              prev === o.id ? null : o.id
+                            )
                           }
-                          onToast(`Order #${o.id} set to ${nextStatus}`, 'success');
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-canvas border border-amber-900/15 text-xs font-semibold"
-                      >
-                        {['Pending', 'Confirmed', 'Shipped', 'Delivered', 'Cancelled'].map(
-                          (st) => (
-                            <option key={st} value={st}>
-                              {st}
-                            </option>
-                          )
-                        )}
-                      </select>
+                          className="flex-1 min-w-[200px] text-left cursor-pointer space-y-1"
+                          aria-expanded={isOpen}
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-bold text-sm text-tealDeep">
+                              #{o.id}
+                            </span>
+                            <span className="text-xs text-muted">
+                              {o.customerName || 'Customer'}
+                              {o.mobile ? ` · ${o.mobile}` : ''}
+                            </span>
+                          </div>
+                          <p className="text-xs text-ink/80 tabular-nums flex flex-wrap items-center gap-2">
+                            <span>
+                              Total: <strong>{formatCurrency(o.total)}</strong> ·{' '}
+                              {o.paymentMethod} · {itemsList.length} item
+                              {itemsList.length === 1 ? '' : 's'}
+                            </span>
+                            <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-tealDeep">
+                              {isOpen ? 'Hide items' : 'View items'}
+                              {isOpen ? (
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              )}
+                            </span>
+                          </p>
+                        </button>
+                        <select
+                          value={o.status}
+                          onChange={async (e) => {
+                            const nextStatus = e.target.value as Order['status'];
+                            await idbPut('orders', {
+                              ...o,
+                              status: nextStatus,
+                            });
+                            await onReload();
+                            try {
+                              await updateCloudOrderStatus(o.id, nextStatus);
+                            } catch {
+                              // Local-only order not present in cloud
+                            }
+                            onToast(`Order #${o.id} set to ${nextStatus}`, 'success');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-canvas border border-amber-900/15 text-xs font-semibold"
+                        >
+                          {['Pending', 'Confirmed', 'Shipped', 'Delivered', 'Cancelled'].map(
+                            (st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            )
+                          )}
+                        </select>
+                      </div>
+
+                      {isOpen && (
+                        <div className="px-4 pb-4 pt-2 border-t border-amber-900/10 bg-canvas/50 space-y-3 fade-in">
+                          {(o.address || o.createdAt) && (
+                            <div className="text-xs text-ink/85 space-y-0.5">
+                              {o.createdAt && (
+                                <p className="text-[11px] text-muted">
+                                  Placed: {new Date(o.createdAt).toLocaleString()}
+                                </p>
+                              )}
+                              {o.address && (
+                                <p>
+                                  <strong className="text-tealDeep">Delivery Address:</strong>{' '}
+                                  {o.address}
+                                </p>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="space-y-2">
+                            <p className="text-[11px] font-bold text-tealDeep">
+                              Items ({itemsList.length})
+                            </p>
+                            {itemsList.length === 0 ? (
+                              <p className="text-xs text-muted">
+                                No items recorded for this order.
+                              </p>
+                            ) : (
+                              itemsList.map((item, idx) => (
+                                <div
+                                  key={(item.productId || item.id || 'item') + idx}
+                                  className="flex items-center justify-between gap-3 bg-white p-2.5 rounded-xl border border-amber-900/10"
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    {item.image && (
+                                      <img
+                                        src={item.image}
+                                        alt={item.title}
+                                        className="w-10 h-10 rounded-lg object-cover bg-canvas shrink-0"
+                                      />
+                                    )}
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-bold text-ink truncate">
+                                        {item.title}
+                                      </p>
+                                      <p className="text-[11px] text-muted tabular-nums">
+                                        Qty: {item.qty} × {formatCurrency(item.price)}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <span className="text-xs font-bold text-tealDeep tabular-nums shrink-0">
+                                    {formatCurrency(item.price * item.qty)}
+                                  </span>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    <p className="text-xs text-ink/80 tabular-nums">
-                      Total: <strong>{formatCurrency(o.total)}</strong> ·{' '}
-                      {o.paymentMethod}
-                    </p>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}
@@ -1771,19 +1810,7 @@ export function AdminDashboard({
                     <RefreshCw className={`w-3.5 h-3.5 ${cloudBusy ? 'animate-spin' : ''}`} />
                     {cloudBusy ? 'Syncing...' : 'Sync All Items Now'}
                   </button>
-                  <button
-                    type="button"
-                    disabled={cloudBusy}
-                    onClick={handleLoadFreshVeggiesAndScanner}
-                    className="px-5 py-2.5 rounded-xl btn-accent text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                  >
-                    <CloudUpload className="w-3.5 h-3.5" />
-                    Add 42 Fresh Veggies &amp; PhonePe QR
-                  </button>
                 </div>
-                <p className="text-[11px] text-muted leading-relaxed">
-                  Click &ldquo;Add 42 Fresh Veggies &amp; PhonePe QR&rdquo; once to push all Daily Vegetables (V01–V31), Leafy Vegetables (L01–L12), cut-box photos, and UPI scanner (9550075665@ybl) straight to every mobile and desktop without removing your custom items.
-                </p>
               </div>
 
               {/* Manual Export / Import Backup */}

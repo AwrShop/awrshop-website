@@ -267,18 +267,18 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(reviewId);
     }
 
-    // Orders: PII strictly isolated to owner and admin
+    // Orders: write-only validated submission for customers; reads/updates/deletes strictly admin-only
     match /orders/{orderId} {
-      allow get: if isValidId(orderId) && (isAdmin() || (isSignedIn() && existing().userUid == request.auth.uid));
-      allow list: if isAdmin() || (isSignedIn() && existing().userUid == request.auth.uid);
-      allow create: if isValidId(orderId) && isValidOrder(incoming()) && incoming().id == orderId && incoming().createdAt == request.time && (
-        isAdmin() ||
-        (
-          isVerified()
-          && incoming().userUid == request.auth.uid
-          && incoming().status == 'Pending'
-        )
-      );
+      allow get: if isValidId(orderId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().id == orderId
+        && incoming().createdAt == request.time
+        && incoming().status == 'Pending'
+        && incoming().customerName.size() >= 1
+        && incoming().mobile is string && incoming().mobile.size() >= 6 && incoming().mobile.size() <= 24
+        && incoming().address is string && incoming().address.size() >= 3 && incoming().address.size() <= 400;
       allow update: if isAdmin() && isValidId(orderId) && isValidOrder(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly([
         'status', 'updatedAt'
       ]);

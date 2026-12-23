@@ -360,6 +360,35 @@ export async function deleteCloudReview(revId: string): Promise<void> {
   }
 }
 
+export async function saveCloudOrder(order: Order): Promise<void> {
+  const id = safeId(order.id);
+  const cleanItems = (order.items || []).slice(0, 50).map((item) => ({
+    id: clampStr(item.id || item.productId, 128),
+    productId: clampStr(item.productId, 128),
+    title: clampStr(item.title, 140),
+    price: Math.max(0, Math.min(10000000, Number(item.price || 0))),
+    image: clampStr(item.image, 120000),
+    qty: Math.max(1, Math.min(999, Math.round(Number(item.qty || 1)))),
+  }));
+  const payload = {
+    id,
+    customerName: clampStr(order.customerName.trim() || 'Customer', 100),
+    mobile: clampStr((order.mobile || '').trim(), 24),
+    address: clampStr((order.address || '').trim(), 400),
+    items: cleanItems,
+    total: Math.max(0, Math.min(10000000, Number(order.total || 0))),
+    paymentMethod: clampStr(order.paymentMethod || 'COD', 60),
+    status: 'Pending',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'orders', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `orders/${id}`);
+  }
+}
+
 export async function updateCloudOrderStatus(
   orderId: string,
   status: Order['status']

@@ -7,8 +7,11 @@ import {
 } from 'lucide-react';
 import type { ActiveView } from '../types';
 
+export type MobileNavKey = ActiveView | 'auth';
+
 interface MobileBottomNavProps {
   activeView: ActiveView;
+  activeNav?: MobileNavKey;
   userLabel: string;
   onNavigate: (view: ActiveView) => void;
   onOpenAuth: () => void;
@@ -16,10 +19,12 @@ interface MobileBottomNavProps {
 
 export function MobileBottomNav({
   activeView,
+  activeNav,
   userLabel,
   onNavigate,
   onOpenAuth,
 }: MobileBottomNavProps) {
+  const currentKey: MobileNavKey = activeNav || activeView;
   const items: {
     key: ActiveView;
     label: string;
@@ -38,12 +43,13 @@ export function MobileBottomNav({
     >
       <div className="grid grid-cols-5 gap-1">
         {items.map(({ key, label, Icon }) => {
-          const isActive = activeView === key;
+          const isActive = currentKey === key;
           return (
             <button
               key={key}
               type="button"
               onClick={() => onNavigate(key)}
+              aria-current={isActive ? 'page' : undefined}
               className={`flex flex-col items-center justify-center py-1.5 min-h-[44px] rounded-xl transition cursor-pointer ${
                 isActive
                   ? 'text-tealDeep bg-tealDeep/10'
@@ -60,7 +66,12 @@ export function MobileBottomNav({
         <button
           type="button"
           onClick={onOpenAuth}
-          className="flex flex-col items-center justify-center py-1.5 min-h-[44px] rounded-xl text-muted hover:text-tealDeep transition cursor-pointer"
+          aria-current={currentKey === 'auth' ? 'page' : undefined}
+          className={`flex flex-col items-center justify-center py-1.5 min-h-[44px] rounded-xl transition cursor-pointer ${
+            currentKey === 'auth'
+              ? 'text-tealDeep bg-tealDeep/10'
+              : 'text-muted hover:text-tealDeep'
+          }`}
         >
           <UserCircle2 className="w-[18px] h-[18px]" />
           <span className="text-[10px] font-semibold mt-0.5 leading-none truncate max-w-[60px]">

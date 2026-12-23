@@ -57,6 +57,7 @@ import {
   db,
   handleFirestoreError,
   isFirebaseAdminEmailVerified,
+  saveCloudOrder,
   seedCloudCatalogIfMissing,
   signInAdminWithPassword,
   signOutFirebase,
@@ -73,7 +74,7 @@ import {
   SEED_SETTINGS,
 } from './lib/seedData';
 import { Header } from './components/Header';
-import { MobileBottomNav } from './components/MobileBottomNav';
+import { MobileBottomNav, type MobileNavKey } from './components/MobileBottomNav';
 import { ProductModal, type ProductVariantChoice } from './components/ProductModal';
 import { CartDrawer, formatWhatsAppPhone } from './components/CartDrawer';
 import { AuthModal } from './components/AuthModal';
@@ -105,6 +106,7 @@ export default function App() {
   const isAdmin = isFirebaseAdminEmailVerified(fbUser) || adminDocOk;
 
   const [activeView, setActiveView] = useState<ActiveView>('home');
+  const [navHighlight, setNavHighlight] = useState<ActiveView>('home');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
     null
   );
@@ -563,30 +565,33 @@ export default function App() {
           query(collection(db, 'orders'), limit(100)),
           async (snap) => {
             if (snap.empty) return;
-            const items: Order[] = snap.docs
-              .map((docSnap) => {
-                const d = docSnap.data();
-                const created =
-                  d.createdAt && typeof d.createdAt.toDate === 'function'
-                    ? d.createdAt.toDate().toISOString()
-                    : String(d.createdAt || new Date().toISOString());
-                return {
-                  id: docSnap.id,
-                  customerName: String(d.customerName || 'Guest'),
-                  mobile: d.mobile ? String(d.mobile) : undefined,
-                  address: d.address ? String(d.address) : undefined,
-                  items: Array.isArray(d.items) ? (d.items as CartItem[]) : [],
-                  total: Number(d.total ?? 0),
-                  paymentMethod: String(d.paymentMethod || ''),
-                  status: (d.status || 'Pending') as Order['status'],
-                  createdAt: created,
-                };
-              })
-              .sort(
-                (a, b) =>
-                  new Date(b.createdAt).getTime() -
-                  new Date(a.createdAt).getTime()
-              );
+            const cloudOrders: Order[] = snap.docs.map((docSnap) => {
+              const d = docSnap.data();
+              const created =
+                d.createdAt && typeof d.createdAt.toDate === 'function'
+                  ? d.createdAt.toDate().toISOString()
+                  : String(d.createdAt || new Date().toISOString());
+              return {
+                id: docSnap.id,
+                customerName: String(d.customerName || 'Guest'),
+                mobile: d.mobile ? String(d.mobile) : undefined,
+                address: d.address ? String(d.address) : undefined,
+                items: Array.isArray(d.items) ? (d.items as CartItem[]) : [],
+                total: Number(d.total ?? 0),
+                paymentMethod: String(d.paymentMethod || ''),
+                status: (d.status || 'Pending') as Order['status'],
+                createdAt: created,
+              };
+            });
+            const localOrders = await idbGetAll<Order>('orders').catch(() => []);
+            const mergedMap = new Map<string, Order>();
+            for (const lo of localOrders) mergedMap.set(lo.id, lo);
+            for (const co of cloudOrders) mergedMap.set(co.id, co);
+            const items = Array.from(mergedMap.values()).sort(
+              (a, b) =>
+                new Date(b.createdAt).getTime() -
+                new Date(a.createdAt).getTime()
+            );
             setOrders(items);
             await idbReplaceAll('orders', items).catch(() => undefined);
           },
@@ -650,6 +655,7 @@ export default function App() {
 
   const handleNavigate = (view: ActiveView) => {
     setSelectedCategoryId(null);
+    setNavHighlight(view);
     if (view === 'category') {
       setActiveView('home');
       setTimeout(() => {
@@ -666,6 +672,7 @@ export default function App() {
 
   const openCategory = (catId: string) => {
     setSelectedCategoryId(catId);
+    setNavHighlight('category');
     setActiveView('category');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -711,13 +718,28 @@ export default function App() {
   const placeOrder = async (
     payload: Omit<Order, 'id' | 'createdAt' | 'status'>
   ) => {
+    if (!currentUser) {
+      showToast('Please login to place an order', 'info');
+      setCartOpen(false);
+      setAuthOpen(true);
+      return;
+    }
     const order: Order = {
       id: 'ORD' + Date.now().toString().slice(-6),
       ...payload,
+      customerName: payload.customerName.trim() || currentUser.name,
+      mobile: (payload.mobile || currentUser.mobile).trim(),
       status: 'Pending',
       createdAt: new Date().toISOString(),
     };
     await idbPut('orders', order);
+    let syncedToCloud = false;
+    try {
+      await saveCloudOrder(order);
+      syncedToCloud = true;
+    } catch {
+      // Order stays saved locally if offline
+    }
     await idbClear('cart');
     setCart([]);
     setOrders(
@@ -727,8 +749,14 @@ export default function App() {
       )
     );
     setCartOpen(false);
+    setNavHighlight('orders');
     setActiveView('orders');
-    showToast(`Order #${order.id} placed successfully`, 'success');
+    showToast(
+      syncedToCloud
+        ? `Order #${order.id} placed successfully`
+        : `Order #${order.id} saved (offline — will sync once online)`,
+      syncedToCloud ? 'success' : 'info'
+    );
   };
 
   const handleUserRegister = async (
@@ -1493,6 +1521,7 @@ export default function App() {
       {/* Mobile-only sticky bottom menu */}
       <MobileBottomNav
         activeView={activeView}
+        activeNav={(authOpen ? 'auth' : navHighlight) as MobileNavKey}
         userLabel={userLabel}
         onNavigate={handleNavigate}
         onOpenAuth={() => setAuthOpen(true)}
@@ -1525,6 +1554,10 @@ export default function App() {
         onClose={() => setCartOpen(false)}
         onUpdateQty={updateCartQty}
         onPlaceOrder={placeOrder}
+        onRequireLogin={() => {
+          setCartOpen(false);
+          setAuthOpen(true);
+        }}
         onToast={showToast}
       />
 
