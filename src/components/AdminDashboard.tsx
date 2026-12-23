@@ -27,7 +27,6 @@ import type {
   AdminTab,
   AwrShopSnapshot,
   Category,
-  GitHubConfig,
   HeroSlide,
   Order,
   Product,
@@ -35,22 +34,28 @@ import type {
   SiteSettings,
   StorageReport,
 } from '../types';
-import { formatBytes, formatCurrency, hashPasswordWithSalt } from '../lib/crypto';
+import { formatBytes, formatCurrency } from '../lib/crypto';
 import { COMPRESS_PRESETS, compressImageToKB } from '../lib/imageCompressor';
 import {
   downloadSnapshotJson,
-  getPublicRawUrl,
-  getSavedGitHubToken,
   parseSnapshotFile,
-  pullFromGitHubApi,
-  pushToGitHubApi,
-  saveGitHubToken,
 } from '../lib/githubDb';
+import {
+  deleteCloudCategory,
+  deleteCloudHeroSlide,
+  deleteCloudProduct,
+  deleteCloudReview,
+  saveCloudCategory,
+  saveCloudHeroSlide,
+  saveCloudProduct,
+  saveCloudReview,
+  saveCloudSettings,
+  syncFullCatalogToCloud,
+  updateCloudOrderStatus,
+} from '../lib/firebase';
 import { DEFAULT_LOGO_SVG, DEFAULT_UPI_QR_SVG } from '../lib/seedData';
 import {
   idbDelete,
-  idbGet,
-  idbGetAll,
   idbPut,
   idbReplaceAll,
   measureAwrShopStorage,
@@ -67,8 +72,10 @@ interface AdminDashboardProps {
   orders: Order[];
   visitorsToday: number;
   visitorsTotal: number;
+  cloudConnected: boolean;
+  adminEmail?: string | null;
   onClose: () => void;
-  onLogout: () => void;
+  onLogout: () => Promise<void>;
   onReload: () => Promise<void>;
   onShareProduct: (product: Product) => void;
   onToast: (message: string, type?: 'success' | 'error' | 'info') => void;
@@ -96,6 +103,8 @@ export function AdminDashboard({
   orders,
   visitorsToday,
   visitorsTotal,
+  cloudConnected,
+  adminEmail,
   onClose,
   onLogout,
   onReload,
@@ -119,7 +128,6 @@ export function AdminDashboard({
     upiId: settings.upiId,
     logo: settings.logo,
     upiQrImage: settings.upiQrImage,
-    newPassword: '',
   });
 
   // Hero banner form state
@@ -156,17 +164,6 @@ export function AdminDashboard({
   const [termsText, setTermsText] = useState(settings.pages.terms.content);
   const [contactText, setContactText] = useState(settings.pages.contact.content);
 
-  // GitHub cloud sync state
-  const [ghConfig, setGhConfig] = useState<GitHubConfig>(
-    settings.github || {
-      owner: '',
-      repo: '',
-      branch: 'main',
-      filePath: 'data/awrshop-db.json',
-      autoLoadPublic: true,
-    }
-  );
-  const [ghToken, setGhToken] = useState(getSavedGitHubToken());
   const [cloudBusy, setCloudBusy] = useState(false);
   const [lastCompressInfo, setLastCompressInfo] = useState('');
 
@@ -194,14 +191,10 @@ export function AdminDashboard({
       upiId: settings.upiId,
       logo: settings.logo,
       upiQrImage: settings.upiQrImage,
-      newPassword: '',
     });
     setAboutText(settings.pages.about.content);
     setTermsText(settings.pages.terms.content);
     setContactText(settings.pages.contact.content);
-    if (settings.github) {
-      setGhConfig(settings.github);
-    }
   }, [settings]);
 
   useEffect(() => {
@@ -240,7 +233,6 @@ export function AdminDashboard({
     settings: {
       ...settings,
       adminPasswordHash: '',
-      github: ghConfig,
     },
     heroSlides,
     adBanners,
@@ -250,15 +242,13 @@ export function AdminDashboard({
   });
 
   const applySnapshot = async (snap: AwrShopSnapshot) => {
-    if (snap.settings) {
-      await idbPut('settings', {
-        ...settings,
-        ...snap.settings,
-        adminPasswordHash:
-          snap.settings.adminPasswordHash || settings.adminPasswordHash,
-        id: 'site_settings',
-      });
-    }
+    const mergedSettings: SiteSettings = {
+      ...settings,
+      ...(snap.settings || {}),
+      adminPasswordHash: '',
+      id: 'site_settings',
+    };
+    await idbPut('settings', mergedSettings);
     if (Array.isArray(snap.heroSlides)) {
       await idbReplaceAll('heroSlides', snap.heroSlides);
     }
@@ -274,11 +264,31 @@ export function AdminDashboard({
     if (Array.isArray(snap.reviews)) {
       await idbReplaceAll('reviews', snap.reviews);
     }
+    await syncFullCatalogToCloud({
+      settings: mergedSettings,
+      heroSlides: Array.isArray(snap.heroSlides) ? snap.heroSlides : heroSlides,
+      adBanners: Array.isArray(snap.adBanners) ? snap.adBanners : adBanners,
+      categories: Array.isArray(snap.categories) ? snap.categories : categories,
+      products: Array.isArray(snap.products) ? snap.products : products,
+      reviews: Array.isArray(snap.reviews) ? snap.reviews : allReviews,
+    });
     await onReload();
     await refreshStorage();
   };
 
-  // --- Save handlers ---
+  const runCloudTask = async (
+    task: () => Promise<void>,
+    successMsg: string
+  ) => {
+    try {
+      await task();
+      onToast(successMsg, 'success');
+    } catch {
+      onToast('Saved on this device · Cloud sync failed. Check connection.', 'error');
+    }
+  };
+
+  // --- Save handlers (instant live sync to every device) ---
   const saveGeneral = async (e: React.FormEvent) => {
     e.preventDefault();
     const updated: SiteSettings = {
@@ -291,21 +301,17 @@ export function AdminDashboard({
       upiId: genForm.upiId.trim(),
       logo: genForm.logo,
       upiQrImage: genForm.upiQrImage,
+      adminPasswordHash: '',
       socials: {
         dialer: 'tel:9059085972',
         facebook: genForm.facebook.trim() || 'https://facebook.com',
         instagram: genForm.instagram.trim() || 'https://instagram.com',
         youtube: genForm.youtube.trim() || 'https://youtube.com',
       },
-      adminPasswordHash: genForm.newPassword
-        ? await hashPasswordWithSalt(genForm.newPassword)
-        : settings.adminPasswordHash,
     };
     await idbPut('settings', updated);
-    setGenForm((prev) => ({ ...prev, newPassword: '' }));
     await onReload();
-    onToast('Settings saved', 'success');
-    await autoPushLatestToGitHub();
+    await runCloudTask(() => saveCloudSettings(updated), 'Settings saved & synced live');
   };
 
   const saveBanner = async (e: React.FormEvent) => {
@@ -328,8 +334,10 @@ export function AdminDashboard({
     setHeroLink('');
     setHeroImage('');
     await onReload();
-    onToast(existing ? 'Banner updated' : 'Banner added', 'success');
-    await autoPushLatestToGitHub();
+    await runCloudTask(
+      () => saveCloudHeroSlide(slide),
+      existing ? 'Banner updated & synced live' : 'Banner added & synced live'
+    );
   };
 
   const moveBanner = async (id: string, dir: number) => {
@@ -338,11 +346,18 @@ export function AdminDashboard({
     const target = idx + dir;
     if (idx < 0 || target < 0 || target >= list.length) return;
     [list[idx], list[target]] = [list[target], list[idx]];
-    for (let i = 0; i < list.length; i++) {
-      await idbPut('heroSlides', { ...list[i], order: i });
+    const updatedList = list.map((item, i) => ({ ...item, order: i }));
+    for (const item of updatedList) {
+      await idbPut('heroSlides', item);
     }
     await onReload();
-    await autoPushLatestToGitHub();
+    await runCloudTask(
+      async () => {
+        await saveCloudHeroSlide(updatedList[idx]);
+        await saveCloudHeroSlide(updatedList[target]);
+      },
+      'Banner order synced live'
+    );
   };
 
   const saveCategory = async (e: React.FormEvent) => {
@@ -360,22 +375,28 @@ export function AdminDashboard({
     setCatName('');
     setCatImage('');
     await onReload();
-    onToast(existing ? 'Category updated' : 'Category added', 'success');
-    await autoPushLatestToGitHub();
+    await runCloudTask(
+      () => saveCloudCategory(cat),
+      existing ? 'Category updated & synced live' : 'Category added & synced live'
+    );
   };
 
   const addSubcategory = async (e: React.FormEvent) => {
     e.preventDefault();
     const cat = categories.find((c) => c.id === subParentCat);
     if (!cat || !subName.trim()) return;
-    await idbPut('categories', {
+    const trimmed = subName.trim();
+    const updatedCat: Category = {
       ...cat,
-      subcategories: [...cat.subcategories, subName.trim()],
-    });
+      subcategories: [...cat.subcategories, trimmed],
+    };
+    await idbPut('categories', updatedCat);
     setSubName('');
     await onReload();
-    onToast(`Added "${subName.trim()}" to ${cat.name}`, 'success');
-    await autoPushLatestToGitHub();
+    await runCloudTask(
+      () => saveCloudCategory(updatedCat),
+      `Added "${trimmed}" & synced live`
+    );
   };
 
   const moveCategory = async (id: string, dir: number) => {
@@ -384,11 +405,18 @@ export function AdminDashboard({
     const target = idx + dir;
     if (idx < 0 || target < 0 || target >= list.length) return;
     [list[idx], list[target]] = [list[target], list[idx]];
-    for (let i = 0; i < list.length; i++) {
-      await idbPut('categories', { ...list[i], order: i });
+    const updatedList = list.map((item, i) => ({ ...item, order: i }));
+    for (const item of updatedList) {
+      await idbPut('categories', item);
     }
     await onReload();
-    await autoPushLatestToGitHub();
+    await runCloudTask(
+      async () => {
+        await saveCloudCategory(updatedList[idx]);
+        await saveCloudCategory(updatedList[target]);
+      },
+      'Category order synced live'
+    );
   };
 
   const moveSub = async (cat: Category, idx: number, dir: number) => {
@@ -396,17 +424,24 @@ export function AdminDashboard({
     const target = idx + dir;
     if (target < 0 || target >= next.length) return;
     [next[idx], next[target]] = [next[target], next[idx]];
-    await idbPut('categories', { ...cat, subcategories: next });
+    const updatedCat: Category = { ...cat, subcategories: next };
+    await idbPut('categories', updatedCat);
     await onReload();
-    await autoPushLatestToGitHub();
+    await runCloudTask(
+      () => saveCloudCategory(updatedCat),
+      'Sub-category order synced live'
+    );
   };
 
   const deleteSub = async (cat: Category, idx: number) => {
     const next = cat.subcategories.filter((_, i) => i !== idx);
-    await idbPut('categories', { ...cat, subcategories: next });
+    const updatedCat: Category = { ...cat, subcategories: next };
+    await idbPut('categories', updatedCat);
     await onReload();
-    onToast('Sub-category removed', 'info');
-    await autoPushLatestToGitHub();
+    await runCloudTask(
+      () => saveCloudCategory(updatedCat),
+      'Sub-category removed & synced live'
+    );
   };
 
   const saveProduct = async (e: React.FormEvent) => {
@@ -437,8 +472,10 @@ export function AdminDashboard({
     setPrdDesc('');
     setPrdImgs(['', '', '']);
     await onReload();
-    onToast(existing ? 'Product updated' : 'Product added', 'success');
-    await autoPushLatestToGitHub();
+    await runCloudTask(
+      () => saveCloudProduct(prod),
+      existing ? 'Product updated & synced live' : 'Product added & synced live'
+    );
   };
 
   const startEditProduct = (p: Product) => {
@@ -455,96 +492,37 @@ export function AdminDashboard({
 
   const savePages = async (e: React.FormEvent) => {
     e.preventDefault();
-    await idbPut('settings', {
+    const updated: SiteSettings = {
       ...settings,
+      adminPasswordHash: '',
       pages: {
         about: { title: 'About Us', content: aboutText },
         terms: { title: 'Terms & Policies', content: termsText },
         contact: { title: 'Contact Us', content: contactText },
       },
-    });
+    };
+    await idbPut('settings', updated);
     await onReload();
-    onToast('Store pages updated', 'success');
-    await autoPushLatestToGitHub();
+    await runCloudTask(
+      () => saveCloudSettings(updated),
+      'Store pages updated & synced live'
+    );
   };
 
-  const autoPushLatestToGitHub = async () => {
-    const token = ghToken.trim() || getSavedGitHubToken();
-    const cfg = ghConfig.owner && ghConfig.repo ? ghConfig : settings.github;
-    if (!token || !cfg?.owner || !cfg?.repo) return;
-    try {
-      const freshSettings =
-        (await idbGet<SiteSettings>('settings', 'site_settings')) || settings;
-      const freshHero = (await idbGetAll<HeroSlide>('heroSlides')).sort(
-        (a, b) => (a.order ?? 999) - (b.order ?? 999)
-      );
-      const freshAds = (await idbGetAll<AwrShopSnapshot['adBanners'][number]>('adBanners')).sort(
-        (a, b) => (a.order ?? 999) - (b.order ?? 999)
-      );
-      const freshCats = (await idbGetAll<Category>('categories')).sort(
-        (a, b) => (a.order ?? 999) - (b.order ?? 999)
-      );
-      const freshProds = await idbGetAll<Product>('products');
-      const freshReviews = (await idbGetAll<Review>('reviews')).sort(
-        (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
-      );
-      const snapshot: AwrShopSnapshot = {
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        settings: {
-          ...freshSettings,
-          adminPasswordHash: '',
-          github: cfg,
-        },
-        heroSlides: freshHero,
-        adBanners: freshAds,
-        categories: freshCats,
-        products: freshProds,
-        reviews: freshReviews,
-      };
-      await pushToGitHubApi(cfg, token, snapshot);
-      onToast('Synced online to GitHub', 'info');
-    } catch (err) {
-      onToast(
-        err instanceof Error
-          ? `Saved locally · GitHub sync failed: ${err.message}`
-          : 'Saved locally · GitHub sync failed',
-        'error'
-      );
-    }
-  };
-
-  const saveGitHubSettings = async () => {
-    saveGitHubToken(ghToken);
-    await idbPut('settings', { ...settings, github: ghConfig });
-    await onReload();
-    onToast('GitHub configuration saved', 'success');
-  };
-
-  const handleGitHubPush = async () => {
+  const handleSyncAllNow = async () => {
     setCloudBusy(true);
     try {
-      saveGitHubToken(ghToken);
-      await idbPut('settings', { ...settings, github: ghConfig });
-      const snap = buildSnapshot();
-      const res = await pushToGitHubApi(ghConfig, ghToken, snap);
-      onToast(`Pushed ${res.sizeKB} KB to GitHub database`, 'success');
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'GitHub push failed', 'error');
-    } finally {
-      setCloudBusy(false);
-    }
-  };
-
-  const handleGitHubPull = async () => {
-    setCloudBusy(true);
-    try {
-      saveGitHubToken(ghToken);
-      const { snapshot } = await pullFromGitHubApi(ghConfig, ghToken);
-      await applySnapshot(snapshot);
-      onToast('Pulled latest catalog from GitHub', 'success');
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'GitHub pull failed', 'error');
+      await syncFullCatalogToCloud({
+        settings,
+        heroSlides,
+        adBanners,
+        categories,
+        products,
+        reviews: allReviews,
+      });
+      onToast('All items synced live across every device', 'success');
+    } catch {
+      onToast('Cloud sync failed. Check your connection.', 'error');
     } finally {
       setCloudBusy(false);
     }
@@ -556,7 +534,7 @@ export function AdminDashboard({
     try {
       const snap = await parseSnapshotFile(file);
       await applySnapshot(snap);
-      onToast('Imported awrshop-db.json backup', 'success');
+      onToast('Backup imported & synced live', 'success');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Import failed', 'error');
     } finally {
@@ -578,7 +556,7 @@ export function AdminDashboard({
               {settings.brandName} CMS
             </h2>
             <p className="text-[11px] text-white/75 truncate">
-              Exact IndexedDB storage &amp; GitHub cloud sync
+              Live automatic sync across every mobile &amp; desktop
             </p>
           </div>
         </div>
@@ -882,21 +860,6 @@ export function AdminDashboard({
                 </div>
               </div>
 
-              <div>
-                <label className="text-xs font-bold text-tealDeep">
-                  Change Admin Password (optional)
-                </label>
-                <input
-                  type="password"
-                  value={genForm.newPassword}
-                  onChange={(e) =>
-                    setGenForm({ ...genForm, newPassword: e.target.value })
-                  }
-                  placeholder="Leave blank to keep current password"
-                  className="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm"
-                />
-              </div>
-
               <button
                 type="submit"
                 className="px-6 py-2.5 rounded-xl btn-primary text-white text-sm font-semibold cursor-pointer"
@@ -1014,8 +977,10 @@ export function AdminDashboard({
                         onClick={async () => {
                           await idbDelete('heroSlides', h.id);
                           await onReload();
-                          onToast('Banner removed', 'info');
-                          await autoPushLatestToGitHub();
+                          await runCloudTask(
+                            () => deleteCloudHeroSlide(h.id),
+                            'Banner removed & synced live'
+                          );
                         }}
                         className="p-1.5 text-terracotta hover:bg-red-50 rounded-lg cursor-pointer"
                         aria-label="Delete banner"
@@ -1175,8 +1140,10 @@ export function AdminDashboard({
                           onClick={async () => {
                             await idbDelete('categories', c.id);
                             await onReload();
-                            onToast('Category deleted', 'info');
-                            await autoPushLatestToGitHub();
+                            await runCloudTask(
+                              () => deleteCloudCategory(c.id),
+                              'Category deleted & synced live'
+                            );
                           }}
                           className="p-1.5 text-terracotta hover:bg-red-50 rounded-lg cursor-pointer"
                           aria-label="Delete"
@@ -1419,8 +1386,10 @@ export function AdminDashboard({
                       onClick={async () => {
                         await idbDelete('products', p.id);
                         await onReload();
-                        onToast('Product deleted', 'info');
-                        await autoPushLatestToGitHub();
+                        await runCloudTask(
+                          () => deleteCloudProduct(p.id),
+                          'Product deleted & synced live'
+                        );
                       }}
                       className="p-2 text-terracotta hover:bg-red-50 rounded-lg cursor-pointer"
                       aria-label="Delete product"
@@ -1457,10 +1426,13 @@ export function AdminDashboard({
                         <button
                           type="button"
                           onClick={async () => {
-                            await idbPut('reviews', { ...r, status: 'approved' });
+                            const updated: Review = { ...r, status: 'approved' };
+                            await idbPut('reviews', updated);
                             await onReload();
-                            onToast('Review approved', 'success');
-                            await autoPushLatestToGitHub();
+                            await runCloudTask(
+                              () => saveCloudReview(updated),
+                              'Review approved & synced live'
+                            );
                           }}
                           className="px-2.5 py-1 rounded-lg bg-sage text-white text-xs font-semibold cursor-pointer"
                         >
@@ -1492,8 +1464,10 @@ export function AdminDashboard({
                         onClick={async () => {
                           await idbDelete('reviews', r.id);
                           await onReload();
-                          onToast('Review deleted', 'info');
-                          await autoPushLatestToGitHub();
+                          await runCloudTask(
+                            () => deleteCloudReview(r.id),
+                            'Review deleted & synced live'
+                          );
                         }}
                         className="p-1.5 text-terracotta hover:bg-red-50 rounded-lg cursor-pointer"
                       >
@@ -1512,11 +1486,14 @@ export function AdminDashboard({
                       <button
                         type="button"
                         onClick={async () => {
-                          await idbPut('reviews', { ...r, comment: editRevText });
+                          const updated: Review = { ...r, comment: editRevText };
+                          await idbPut('reviews', updated);
                           setEditingRevId(null);
                           await onReload();
-                          onToast('Review updated', 'success');
-                          await autoPushLatestToGitHub();
+                          await runCloudTask(
+                            () => saveCloudReview(updated),
+                            'Review updated & synced live'
+                          );
                         }}
                         className="px-3 py-1.5 rounded-xl btn-primary text-white text-xs font-semibold cursor-pointer"
                       >
@@ -1535,11 +1512,14 @@ export function AdminDashboard({
                       <button
                         type="button"
                         onClick={async () => {
-                          await idbPut('reviews', { ...r, reply: replyRevText });
+                          const updated: Review = { ...r, reply: replyRevText };
+                          await idbPut('reviews', updated);
                           setReplyRevId(null);
                           await onReload();
-                          onToast('Reply saved', 'success');
-                          await autoPushLatestToGitHub();
+                          await runCloudTask(
+                            () => saveCloudReview(updated),
+                            'Reply saved & synced live'
+                          );
                         }}
                         className="px-3 py-1.5 rounded-xl btn-accent text-white text-xs font-semibold cursor-pointer"
                       >
@@ -1586,12 +1566,18 @@ export function AdminDashboard({
                       <select
                         value={o.status}
                         onChange={async (e) => {
+                          const nextStatus = e.target.value as Order['status'];
                           await idbPut('orders', {
                             ...o,
-                            status: e.target.value as Order['status'],
+                            status: nextStatus,
                           });
                           await onReload();
-                          onToast(`Order #${o.id} set to ${e.target.value}`, 'success');
+                          try {
+                            await updateCloudOrderStatus(o.id, nextStatus);
+                          } catch {
+                            // Local-only order not present in cloud
+                          }
+                          onToast(`Order #${o.id} set to ${nextStatus}`, 'success');
                         }}
                         className="px-2.5 py-1 rounded-lg bg-canvas border border-amber-900/15 text-xs font-semibold"
                       >
@@ -1663,153 +1649,47 @@ export function AdminDashboard({
             </form>
           )}
 
-          {/* Tab 8: Cloud Sync (Free GitHub JSON Database + Vercel) */}
+          {/* Tab 8: Automatic Live Cloud Sync */}
           {tab === 'cloud' && (
             <div className="max-w-3xl space-y-5">
               <div className="bg-white rounded-3xl p-5 shadow-card space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h3 className="font-display text-2xl font-bold text-tealDeep">
-                      Cloud Sync (GitHub JSON Database)
+                      Automatic Live Cloud Sync
                     </h3>
                     <p className="text-xs text-muted mt-1 leading-relaxed">
-                      Stores your compressed catalog in GitHub as{' '}
-                      <code className="bg-canvas px-1.5 py-0.5 rounded">
-                        data/awrshop-db.json
-                      </code>{' '}
-                      so mobile and desktop always show the same live store.
+                      Every change you save in Admin automatically updates every
+                      mobile and desktop right away — no tokens, no keys, and no
+                      manual push needed.
                     </p>
                   </div>
                   <span
                     className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border ${
-                      ghToken.trim() || getSavedGitHubToken()
+                      cloudConnected
                         ? 'bg-sage/10 text-sage border-sage/30'
                         : 'bg-amber-50 text-amber-800 border-amber-200'
                     }`}
                   >
-                    {ghToken.trim() || getSavedGitHubToken()
-                      ? 'Auto-sync active on this device'
-                      : 'Local-only on this device'}
+                    {cloudConnected ? 'Live sync active' : 'Connecting...'}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-bold text-tealDeep">
-                      GitHub Username / Owner
-                    </label>
-                    <input
-                      value={ghConfig.owner}
-                      onChange={(e) =>
-                        setGhConfig({ ...ghConfig, owner: e.target.value })
-                      }
-                      placeholder="e.g. yourname"
-                      className="mt-1 w-full px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-bold text-tealDeep">
-                      Repository Name
-                    </label>
-                    <input
-                      value={ghConfig.repo}
-                      onChange={(e) =>
-                        setGhConfig({ ...ghConfig, repo: e.target.value })
-                      }
-                      placeholder="e.g. awrshop-store"
-                      className="mt-1 w-full px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-bold text-tealDeep">
-                      Branch
-                    </label>
-                    <input
-                      value={ghConfig.branch}
-                      onChange={(e) =>
-                        setGhConfig({ ...ghConfig, branch: e.target.value })
-                      }
-                      placeholder="main"
-                      className="mt-1 w-full px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-bold text-tealDeep">
-                      JSON File Path
-                    </label>
-                    <input
-                      value={ghConfig.filePath}
-                      onChange={(e) =>
-                        setGhConfig({ ...ghConfig, filePath: e.target.value })
-                      }
-                      placeholder="data/awrshop-db.json"
-                      className="mt-1 w-full px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-tealDeep">
-                    GitHub Fine-Grained Token (stored only in this browser)
-                  </label>
-                  <input
-                    type="password"
-                    value={ghToken}
-                    onChange={(e) => setGhToken(e.target.value)}
-                    placeholder="github_pat_... (Contents: Read & Write)"
-                    className="mt-1 w-full px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm"
-                  />
-                </div>
-
-                <label className="flex items-center gap-2 text-xs font-medium text-ink cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={ghConfig.autoLoadPublic}
-                    onChange={(e) =>
-                      setGhConfig({
-                        ...ghConfig,
-                        autoLoadPublic: e.target.checked,
-                      })
-                    }
-                    className="accent-tealDeep"
-                  />
-                  Auto-load latest public catalog from GitHub on storefront visit
-                </label>
-
-                {ghConfig.owner && ghConfig.repo && (
-                  <p className="text-[11px] text-muted break-all">
-                    Public database URL:{' '}
-                    <span className="text-tealDeep font-medium">
-                      {getPublicRawUrl(ghConfig)}
-                    </span>
+                {adminEmail && (
+                  <p className="text-xs text-tealDeep bg-canvas px-3.5 py-2.5 rounded-xl border border-amber-900/10">
+                    Signed in as <strong>{adminEmail}</strong>
                   </p>
                 )}
 
                 <div className="flex flex-wrap gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={saveGitHubSettings}
-                    className="px-4 py-2 rounded-xl border border-amber-900/15 bg-canvas text-tealDeep text-xs font-semibold hover:bg-amber-50 cursor-pointer"
-                  >
-                    Save Config
-                  </button>
-                  <button
-                    type="button"
                     disabled={cloudBusy}
-                    onClick={handleGitHubPush}
-                    className="px-4 py-2 rounded-xl btn-primary text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    onClick={handleSyncAllNow}
+                    className="px-5 py-2.5 rounded-xl btn-primary text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
-                    <CloudUpload className="w-3.5 h-3.5" />
-                    Push to GitHub
-                  </button>
-                  <button
-                    type="button"
-                    disabled={cloudBusy}
-                    onClick={handleGitHubPull}
-                    className="px-4 py-2 rounded-xl btn-accent text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Pull from GitHub
+                    <RefreshCw className={`w-3.5 h-3.5 ${cloudBusy ? 'animate-spin' : ''}`} />
+                    {cloudBusy ? 'Syncing...' : 'Sync All Items Now'}
                   </button>
                 </div>
               </div>
@@ -1817,8 +1697,11 @@ export function AdminDashboard({
               {/* Manual Export / Import Backup */}
               <div className="bg-white rounded-3xl p-5 shadow-card space-y-3">
                 <h4 className="font-display text-lg font-bold text-tealDeep">
-                  JSON Backup (Export / Import)
+                  JSON Backup (Optional)
                 </h4>
+                <p className="text-xs text-muted">
+                  Download a safety copy of your catalog anytime or restore a saved backup.
+                </p>
                 <div className="flex flex-wrap gap-2.5 items-center">
                   <button
                     type="button"
@@ -1829,7 +1712,7 @@ export function AdminDashboard({
                     className="px-4 py-2 rounded-xl btn-primary text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    Export awrshop-db.json
+                    Export Backup JSON
                   </button>
                   <label className="px-4 py-2 rounded-xl border border-amber-900/15 bg-canvas text-tealDeep text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:bg-amber-50">
                     <Upload className="w-3.5 h-3.5" />
@@ -1842,36 +1725,6 @@ export function AdminDashboard({
                     />
                   </label>
                 </div>
-              </div>
-
-              {/* Cross-device sync guide */}
-              <div className="bg-white rounded-3xl p-5 shadow-card space-y-2.5 text-sm text-ink/85 leading-relaxed">
-                <h4 className="font-display text-lg font-bold text-tealDeep">
-                  Keep Mobile &amp; Desktop in Sync (Vercel + GitHub)
-                </h4>
-                <ol className="list-decimal pl-5 space-y-1.5 text-xs sm:text-sm">
-                  <li>
-                    Create a GitHub Fine-Grained Token with{' '}
-                    <strong>Contents: Read &amp; Write</strong> on{' '}
-                    <code className="bg-canvas px-1 rounded">
-                      AwrShop/awrshop-website
-                    </code>
-                    .
-                  </li>
-                  <li>
-                    For security, the token is stored only in your browser — paste it above{' '}
-                    <strong>once on each device</strong> where you edit Admin (mobile and desktop),
-                    then click <strong>Save Config</strong>.
-                  </li>
-                  <li>
-                    Click <strong>Push to GitHub</strong> once after setup. Every future Admin save
-                    on that device will auto-sync online immediately.
-                  </li>
-                  <li>
-                    Visitors on desktop and mobile automatically load the latest live catalog from
-                    GitHub without needing any token.
-                  </li>
-                </ol>
               </div>
             </div>
           )}

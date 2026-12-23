@@ -6,14 +6,13 @@ interface AuthModalProps {
   open: boolean;
   currentUser: AuthUser | null;
   isAdmin: boolean;
-  hasAdminPassword: boolean;
+  adminBusy?: boolean;
   onClose: () => void;
   onUserLogin: (mobile: string, password: string) => Promise<void>;
   onUserRegister: (name: string, mobile: string, password: string) => Promise<void>;
   onUserLogout: () => void;
-  onAdminLogin: (password: string) => Promise<void>;
-  onAdminSetup: (password: string) => Promise<void>;
-  onAdminLogout: () => void;
+  onAdminPasswordLogin: (password: string) => Promise<void>;
+  onAdminLogout: () => Promise<void>;
   onOpenAdmin: () => void;
 }
 
@@ -21,13 +20,12 @@ export function AuthModal({
   open,
   currentUser,
   isAdmin,
-  hasAdminPassword,
+  adminBusy = false,
   onClose,
   onUserLogin,
   onUserRegister,
   onUserLogout,
-  onAdminLogin,
-  onAdminSetup,
+  onAdminPasswordLogin,
   onAdminLogout,
   onOpenAdmin,
 }: AuthModalProps) {
@@ -38,8 +36,7 @@ export function AuthModal({
   const [regMobile, setRegMobile] = useState('');
   const [regPass, setRegPass] = useState('');
   const [adminPass, setAdminPass] = useState('');
-  const [adminConfirm, setAdminConfirm] = useState('');
-  const [setupError, setSetupError] = useState('');
+  const [adminError, setAdminError] = useState('');
 
   if (!open) return null;
 
@@ -77,7 +74,7 @@ export function AuthModal({
             type="button"
             onClick={() => {
               setTab('login');
-              setSetupError('');
+              setAdminError('');
             }}
             className={`py-3 transition cursor-pointer ${
               tab === 'login'
@@ -91,7 +88,7 @@ export function AuthModal({
             type="button"
             onClick={() => {
               setTab('register');
-              setSetupError('');
+              setAdminError('');
             }}
             className={`py-3 transition cursor-pointer ${
               tab === 'register'
@@ -105,7 +102,7 @@ export function AuthModal({
             type="button"
             onClick={() => {
               setTab('admin');
-              setSetupError('');
+              setAdminError('');
             }}
             className={`py-3 transition cursor-pointer ${
               tab === 'admin'
@@ -157,8 +154,8 @@ export function AuthModal({
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          onAdminLogout();
+                        onClick={async () => {
+                          await onAdminLogout();
                           onClose();
                         }}
                         className="px-4 py-2 rounded-xl bg-terracotta text-white text-xs font-semibold cursor-pointer"
@@ -263,7 +260,10 @@ export function AuthModal({
                 <p className="text-sm font-bold text-sage">
                   Admin Session Active
                 </p>
-                <div className="flex items-center justify-center gap-2">
+                <p className="text-[11px] text-muted">
+                  All edits automatically sync across every mobile and desktop.
+                </p>
+                <div className="flex items-center justify-center gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => {
@@ -276,8 +276,8 @@ export function AuthModal({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      onAdminLogout();
+                    onClick={async () => {
+                      await onAdminLogout();
                       onClose();
                     }}
                     className="px-4 py-2 rounded-xl bg-terracotta text-white text-xs font-semibold cursor-pointer"
@@ -286,66 +286,22 @@ export function AuthModal({
                   </button>
                 </div>
               </div>
-            ) : !hasAdminPassword ? (
-              <form
-                autoComplete="off"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  setSetupError('');
-                  if (adminPass.length < 6) {
-                    setSetupError('Use at least 6 characters.');
-                    return;
-                  }
-                  if (adminPass !== adminConfirm) {
-                    setSetupError('Passwords do not match.');
-                    return;
-                  }
-                  await onAdminSetup(adminPass);
-                  setAdminPass('');
-                  setAdminConfirm('');
-                }}
-                className="space-y-3"
-              >
-                <p className="text-xs font-semibold text-tealDeep">
-                  First-time setup: create your private admin password
-                </p>
-                <input
-                  type="password"
-                  required
-                  autoComplete="new-password"
-                  value={adminPass}
-                  onChange={(e) => setAdminPass(e.target.value)}
-                  placeholder="Create Admin Password"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm focus:outline-none focus:border-tealDeep"
-                />
-                <input
-                  type="password"
-                  required
-                  autoComplete="new-password"
-                  value={adminConfirm}
-                  onChange={(e) => setAdminConfirm(e.target.value)}
-                  placeholder="Confirm Admin Password"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm focus:outline-none focus:border-tealDeep"
-                />
-                {setupError && (
-                  <p className="text-xs font-semibold text-terracotta">
-                    {setupError}
-                  </p>
-                )}
-                <button
-                  type="submit"
-                  className="w-full py-2.5 rounded-xl btn-accent text-white text-sm font-semibold cursor-pointer"
-                >
-                  Save &amp; Open Admin Dashboard
-                </button>
-              </form>
             ) : (
               <form
                 autoComplete="off"
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  await onAdminLogin(adminPass);
-                  setAdminPass('');
+                  setAdminError('');
+                  try {
+                    await onAdminPasswordLogin(adminPass);
+                    setAdminPass('');
+                  } catch (err) {
+                    setAdminError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Invalid admin password.'
+                    );
+                  }
                 }}
                 className="space-y-3"
               >
@@ -358,11 +314,17 @@ export function AuthModal({
                   placeholder="Enter Admin Password"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm focus:outline-none focus:border-tealDeep"
                 />
+                {adminError && (
+                  <p className="text-xs font-semibold text-terracotta bg-red-50 rounded-xl p-2.5 leading-relaxed break-words">
+                    {adminError}
+                  </p>
+                )}
                 <button
                   type="submit"
-                  className="w-full py-2.5 rounded-xl btn-accent text-white text-sm font-semibold cursor-pointer"
+                  disabled={adminBusy}
+                  className="w-full py-2.5 rounded-xl btn-accent text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
                 >
-                  Open Admin Dashboard
+                  {adminBusy ? 'Unlocking...' : 'Open Admin Dashboard'}
                 </button>
               </form>
             ))}

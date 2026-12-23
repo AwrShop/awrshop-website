@@ -26,9 +26,17 @@ import type {
   SiteSettings,
   UserRecord,
 } from './types';
+import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
+import {
+  collection,
+  doc,
+  limit,
+  onSnapshot,
+  query,
+  where,
+} from 'firebase/firestore';
 import {
   formatCurrency,
-  getEffectiveAdminHash,
   hashPasswordWithSalt,
   verifyPassword,
 } from './lib/crypto';
@@ -41,7 +49,18 @@ import {
   idbReplaceAll,
   openDB,
 } from './lib/db';
-import { fetchPublicGitHubSnapshot } from './lib/githubDb';
+import {
+  OperationType,
+  SITE_SETTINGS_DOC_ID,
+  auth,
+  checkAdminDocExists,
+  db,
+  handleFirestoreError,
+  isFirebaseAdminEmailVerified,
+  seedCloudCatalogIfMissing,
+  signInAdminWithPassword,
+  signOutFirebase,
+} from './lib/firebase';
 import {
   DEFAULT_LOGO_SVG,
   SEED_AD_BANNERS,
@@ -76,7 +95,12 @@ export default function App() {
   const [cart, setCart] = useState<CartItem[]>([]);
 
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
+  const [adminDocOk, setAdminDocOk] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [cloudConnected, setCloudConnected] = useState(false);
+  const isAdmin = isFirebaseAdminEmailVerified(fbUser) || adminDocOk;
 
   const [activeView, setActiveView] = useState<ActiveView>('home');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
@@ -188,7 +212,26 @@ export default function App() {
     }
   }, []);
 
-  // Boot app: seed IndexedDB if empty, check GitHub raw DB if configured, check ?product= deep link
+  // Track Firebase Auth readiness & admin role (verified email OR /admins/{uid})
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setFbUser(user);
+      if (!user) {
+        setAdminDocOk(false);
+        setAuthReady(true);
+        return;
+      }
+      if (isFirebaseAdminEmailVerified(user)) {
+        setAdminDocOk(true);
+      } else {
+        setAdminDocOk(await checkAdminDocExists(user.uid));
+      }
+      setAuthReady(true);
+    });
+    return unsub;
+  }, []);
+
+  // Boot app: seed local IndexedDB offline cache if empty, restore customer session & visitor count
   useEffect(() => {
     let mounted = true;
     const seedIfEmpty = async <T extends { id: string }>(
@@ -219,43 +262,7 @@ export default function App() {
         await seedIfEmpty('products', SEED_PRODUCTS);
         await seedIfEmpty('reviews', SEED_REVIEWS);
 
-        const loaded = await reloadState();
-
-        // Auto-sync live catalog from public GitHub raw JSON when configured
-        if (
-          loaded.settings.github?.autoLoadPublic &&
-          loaded.settings.github?.owner &&
-          loaded.settings.github?.repo
-        ) {
-          try {
-            const remote = await fetchPublicGitHubSnapshot(
-              loaded.settings.github
-            );
-            if (remote && mounted) {
-              await idbPut('settings', {
-                ...loaded.settings,
-                ...remote.settings,
-                adminPasswordHash:
-                  remote.settings?.adminPasswordHash ||
-                  loaded.settings.adminPasswordHash,
-                id: 'site_settings',
-              });
-              if (remote.heroSlides?.length)
-                await idbReplaceAll('heroSlides', remote.heroSlides);
-              if (remote.adBanners?.length)
-                await idbReplaceAll('adBanners', remote.adBanners);
-              if (remote.categories?.length)
-                await idbReplaceAll('categories', remote.categories);
-              if (remote.products?.length)
-                await idbReplaceAll('products', remote.products);
-              if (remote.reviews?.length)
-                await idbReplaceAll('reviews', remote.reviews);
-              await reloadState();
-            }
-          } catch {
-            // Stay on local cached IndexedDB catalog offline
-          }
-        }
+        await reloadState();
 
         // Handle deep link from shared product URL (?product=<id>)
         const params = new URLSearchParams(window.location.search);
@@ -269,13 +276,11 @@ export default function App() {
         // Fallback stays on seeded React state
       }
 
-      // Restore sessions
+      // Restore customer session (admin session comes strictly from Firebase Auth)
       try {
         const savedUser = localStorage.getItem('awrshop_user');
         if (savedUser && mounted) setCurrentUser(JSON.parse(savedUser));
-        if (localStorage.getItem('awrshop_admin') === 'true' && mounted) {
-          setIsAdmin(true);
-        }
+        localStorage.removeItem('awrshop_admin');
       } catch {
         // Ignore storage errors
       }
@@ -309,45 +314,275 @@ export default function App() {
     };
   }, [reloadState]);
 
-  // Re-sync live catalog when returning to this tab (unless actively editing in Admin)
+  // Real-time cloud listeners: every mobile & desktop updates automatically
   useEffect(() => {
-    const syncOnFocus = async () => {
-      if (document.visibilityState !== 'visible' || adminOpen) return;
-      if (
-        !settings.github?.autoLoadPublic ||
-        !settings.github?.owner ||
-        !settings.github?.repo
-      ) {
-        return;
-      }
+    if (!authReady) return;
+    const unsubs: Array<() => void> = [];
+
+    const onErr = (op: OperationType, path: string) => (err: unknown) => {
+      setCloudConnected(false);
       try {
-        const remote = await fetchPublicGitHubSnapshot(settings.github);
-        if (!remote) return;
-        await idbPut('settings', {
-          ...settings,
-          ...remote.settings,
-          adminPasswordHash:
-            remote.settings?.adminPasswordHash || settings.adminPasswordHash,
-          id: 'site_settings',
-        });
-        if (remote.heroSlides?.length)
-          await idbReplaceAll('heroSlides', remote.heroSlides);
-        if (remote.adBanners?.length)
-          await idbReplaceAll('adBanners', remote.adBanners);
-        if (remote.categories?.length)
-          await idbReplaceAll('categories', remote.categories);
-        if (remote.products?.length)
-          await idbReplaceAll('products', remote.products);
-        if (remote.reviews?.length)
-          await idbReplaceAll('reviews', remote.reviews);
-        await reloadState();
+        handleFirestoreError(err, op, path);
       } catch {
-        // Ignore transient offline/rate-limit errors
+        // Keep cached IndexedDB view alive while offline
       }
     };
-    document.addEventListener('visibilitychange', syncOnFocus);
-    return () => document.removeEventListener('visibilitychange', syncOnFocus);
-  }, [adminOpen, reloadState, settings]);
+
+    // 1. Public store settings
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'siteSettings', SITE_SETTINGS_DOC_ID),
+        async (snap) => {
+          setCloudConnected(true);
+          if (!snap.exists()) return;
+          const d = snap.data() as Record<string, unknown>;
+          const merged: SiteSettings = {
+            ...SEED_SETTINGS,
+            brandName: String(d.brandName ?? SEED_SETTINGS.brandName),
+            tagline: String(d.tagline ?? SEED_SETTINGS.tagline),
+            logo: String(d.logo ?? SEED_SETTINGS.logo),
+            whatsappNumber: '9059085972',
+            dialerNumber: '9059085972',
+            deliveryCharge: Number(d.deliveryCharge ?? SEED_SETTINGS.deliveryCharge),
+            upiOwnerName: String(d.upiOwnerName ?? SEED_SETTINGS.upiOwnerName),
+            upiId: String(d.upiId ?? SEED_SETTINGS.upiId),
+            upiQrImage: String(d.upiQrImage ?? SEED_SETTINGS.upiQrImage),
+            footerText: String(d.footerText ?? SEED_SETTINGS.footerText),
+            adminPasswordHash: '',
+            socials: {
+              ...SEED_SETTINGS.socials,
+              ...((d.socials as SiteSettings['socials']) || {}),
+              dialer: 'tel:9059085972',
+            },
+            pages: {
+              about: {
+                ...SEED_SETTINGS.pages.about,
+                ...(((d.pages as SiteSettings['pages'])?.about) || {}),
+              },
+              terms: {
+                ...SEED_SETTINGS.pages.terms,
+                ...(((d.pages as SiteSettings['pages'])?.terms) || {}),
+              },
+              contact: {
+                ...SEED_SETTINGS.pages.contact,
+                ...(((d.pages as SiteSettings['pages'])?.contact) || {}),
+              },
+            },
+            id: 'site_settings',
+          };
+          setSettings(merged);
+          await idbPut('settings', merged).catch(() => undefined);
+        },
+        onErr(OperationType.GET, `siteSettings/${SITE_SETTINGS_DOC_ID}`)
+      )
+    );
+
+    // 2. Hero banners
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'heroSlides'), limit(20)),
+        async (snap) => {
+          setCloudConnected(true);
+          if (snap.empty) return;
+          const items: HeroSlide[] = snap.docs
+            .map((docSnap) => {
+              const d = docSnap.data();
+              return {
+                id: docSnap.id,
+                title: d.title as string | undefined,
+                subtitle: d.subtitle as string | undefined,
+                cta: d.cta as string | undefined,
+                categoryId: d.categoryId as string | undefined,
+                linkUrl: d.linkUrl as string | undefined,
+                image: String(d.image || ''),
+                order: Number(d.order ?? 999),
+              };
+            })
+            .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+          setHeroSlides(items);
+          await idbReplaceAll('heroSlides', items).catch(() => undefined);
+        },
+        onErr(OperationType.LIST, 'heroSlides')
+      )
+    );
+
+    // 3. Ad banners
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'adBanners'), limit(20)),
+        async (snap) => {
+          if (snap.empty) return;
+          const items: AdBanner[] = snap.docs
+            .map((docSnap) => {
+              const d = docSnap.data();
+              return {
+                id: docSnap.id,
+                title: d.title as string | undefined,
+                subtitle: d.subtitle as string | undefined,
+                linkUrl: d.linkUrl as string | undefined,
+                image: String(d.image || ''),
+                order: Number(d.order ?? 999),
+              };
+            })
+            .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+          setAdBanners(items);
+          await idbReplaceAll('adBanners', items).catch(() => undefined);
+        },
+        onErr(OperationType.LIST, 'adBanners')
+      )
+    );
+
+    // 4. Categories
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'categories'), limit(50)),
+        async (snap) => {
+          if (snap.empty) return;
+          const items: Category[] = snap.docs
+            .map((docSnap) => {
+              const d = docSnap.data();
+              return {
+                id: docSnap.id,
+                name: String(d.name || ''),
+                image: String(d.image || ''),
+                subcategories: Array.isArray(d.subcategories)
+                  ? d.subcategories.map(String)
+                  : [],
+                order: Number(d.order ?? 999),
+              };
+            })
+            .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+          setCategories(items);
+          await idbReplaceAll('categories', items).catch(() => undefined);
+        },
+        onErr(OperationType.LIST, 'categories')
+      )
+    );
+
+    // 5. Products
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'products'), limit(100)),
+        async (snap) => {
+          if (snap.empty) return;
+          const items: Product[] = snap.docs.map((docSnap) => {
+            const d = docSnap.data();
+            return {
+              id: docSnap.id,
+              title: String(d.title || ''),
+              categoryId: String(d.categoryId || ''),
+              subcategory: String(d.subcategory || ''),
+              quantity: d.quantity ? String(d.quantity) : '',
+              price: Number(d.price ?? 0),
+              originalPrice: Number(d.originalPrice ?? 0),
+              inStock: Boolean(d.inStock ?? true),
+              description: String(d.description || ''),
+              image: String(d.image || ''),
+              images: Array.isArray(d.images)
+                ? d.images.map(String)
+                : [String(d.image || '')],
+            };
+          });
+          setProducts(items);
+          await idbReplaceAll('products', items).catch(() => undefined);
+
+          // Resolve ?product= deep link from live catalog
+          const sharedId = new URLSearchParams(window.location.search).get(
+            'product'
+          );
+          if (sharedId) {
+            const found = items.find((item) => item.id === sharedId);
+            if (found) setSelectedProduct(found);
+          }
+        },
+        onErr(OperationType.LIST, 'products')
+      )
+    );
+
+    // 6. Reviews (public sees approved only; admin sees all)
+    const revQuery = isAdmin
+      ? query(collection(db, 'reviews'), limit(100))
+      : query(
+          collection(db, 'reviews'),
+          where('status', '==', 'approved'),
+          limit(50)
+        );
+    unsubs.push(
+      onSnapshot(
+        revQuery,
+        async (snap) => {
+          if (snap.empty && !isAdmin) return;
+          const items: Review[] = snap.docs
+            .map((docSnap) => {
+              const d = docSnap.data();
+              return {
+                id: docSnap.id,
+                name: String(d.name || 'Customer'),
+                rating: Number(d.rating ?? 5),
+                date: String(d.date || ''),
+                status:
+                  d.status === 'pending'
+                    ? ('pending' as const)
+                    : ('approved' as const),
+                reply: String(d.reply || ''),
+                comment: String(d.comment || ''),
+              };
+            })
+            .sort(
+              (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+            );
+          setAllReviews(items);
+          await idbReplaceAll('reviews', items).catch(() => undefined);
+        },
+        onErr(OperationType.LIST, 'reviews')
+      )
+    );
+
+    // 7. Orders (admin only — PII strictly protected)
+    if (isAdmin) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'orders'), limit(100)),
+          async (snap) => {
+            if (snap.empty) return;
+            const items: Order[] = snap.docs
+              .map((docSnap) => {
+                const d = docSnap.data();
+                const created =
+                  d.createdAt && typeof d.createdAt.toDate === 'function'
+                    ? d.createdAt.toDate().toISOString()
+                    : String(d.createdAt || new Date().toISOString());
+                return {
+                  id: docSnap.id,
+                  customerName: String(d.customerName || 'Guest'),
+                  mobile: d.mobile ? String(d.mobile) : undefined,
+                  address: d.address ? String(d.address) : undefined,
+                  items: Array.isArray(d.items) ? (d.items as CartItem[]) : [],
+                  total: Number(d.total ?? 0),
+                  paymentMethod: String(d.paymentMethod || ''),
+                  status: (d.status || 'Pending') as Order['status'],
+                  createdAt: created,
+                };
+              })
+              .sort(
+                (a, b) =>
+                  new Date(b.createdAt).getTime() -
+                  new Date(a.createdAt).getTime()
+              );
+            setOrders(items);
+            await idbReplaceAll('orders', items).catch(() => undefined);
+          },
+          onErr(OperationType.LIST, 'orders')
+        )
+      );
+    }
+
+    return () => {
+      for (const unsub of unsubs) {
+        unsub();
+      }
+    };
+  }, [authReady, isAdmin]);
 
   // Hero autoplay
   useEffect(() => {
@@ -520,38 +755,61 @@ export default function App() {
     showToast('Signed out', 'info');
   };
 
-  const handleAdminSetup = async (password: string) => {
-    const saltedHash = await hashPasswordWithSalt(password);
-    const updated: SiteSettings = {
-      ...settings,
-      adminPasswordHash: saltedHash,
-    };
-    await idbPut('settings', updated);
-    setSettings(updated);
-    setIsAdmin(true);
-    localStorage.setItem('awrshop_admin', 'true');
-    setAuthOpen(false);
-    setAdminOpen(true);
-    showToast('Admin password saved and dashboard unlocked', 'success');
-  };
-
-  const handleAdminLogin = async (password: string) => {
-    const effectiveHash = getEffectiveAdminHash(settings.adminPasswordHash);
-    const valid = await verifyPassword(password, effectiveHash);
-    if (valid) {
-      setIsAdmin(true);
-      localStorage.setItem('awrshop_admin', 'true');
+  const handleAdminPasswordLogin = async (password: string) => {
+    setAdminBusy(true);
+    try {
+      const { user, authorized } = await signInAdminWithPassword(password);
+      if (!authorized) {
+        throw new Error(
+          `Password matched, but this admin UID still needs to be added once in Firestore "admins" collection (ID: ${user.uid}).`
+        );
+      }
+      setAdminDocOk(true);
+      // One-time auto-seed if cloud database is brand new
+      try {
+        const seeded = await seedCloudCatalogIfMissing({
+          settings,
+          heroSlides,
+          adBanners,
+          categories,
+          products,
+          reviews: allReviews,
+        });
+        if (seeded) {
+          showToast('Initial store catalog synced to cloud', 'info');
+        }
+      } catch {
+        // Ignore if already seeded or offline
+      }
       setAuthOpen(false);
       setAdminOpen(true);
-      showToast('Admin dashboard unlocked', 'success');
-    } else {
-      showToast('Invalid admin password', 'error');
+      showToast('Admin dashboard unlocked · live sync active', 'success');
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : '';
+      if (
+        raw.includes('auth/invalid-credential') ||
+        raw.includes('auth/wrong-password') ||
+        raw.includes('auth/user-not-found')
+      ) {
+        throw new Error('Invalid admin password.');
+      }
+      if (raw.includes('auth/operation-not-allowed')) {
+        throw new Error(
+          'Enable Email/Password sign-in once in Firebase Console → Authentication → Sign-in method.'
+        );
+      }
+      if (raw.includes('auth/too-many-requests')) {
+        throw new Error('Too many attempts. Please wait a minute and try again.');
+      }
+      throw new Error(raw || 'Invalid admin password.');
+    } finally {
+      setAdminBusy(false);
     }
   };
 
-  const handleAdminLogout = () => {
-    setIsAdmin(false);
-    localStorage.removeItem('awrshop_admin');
+  const handleAdminLogout = async () => {
+    await signOutFirebase();
+    setAdminDocOk(false);
     setAdminOpen(false);
     showToast('Admin logged out', 'info');
   };
@@ -1250,15 +1508,12 @@ export default function App() {
         open={authOpen}
         currentUser={currentUser}
         isAdmin={isAdmin}
-        hasAdminPassword={Boolean(
-          getEffectiveAdminHash(settings.adminPasswordHash)
-        )}
+        adminBusy={adminBusy}
         onClose={() => setAuthOpen(false)}
         onUserLogin={handleUserLogin}
         onUserRegister={handleUserRegister}
         onUserLogout={handleUserLogout}
-        onAdminLogin={handleAdminLogin}
-        onAdminSetup={handleAdminSetup}
+        onAdminPasswordLogin={handleAdminPasswordLogin}
         onAdminLogout={handleAdminLogout}
         onOpenAdmin={() => setAdminOpen(true)}
       />
@@ -1279,6 +1534,8 @@ export default function App() {
         orders={orders}
         visitorsToday={visitorCounts.today}
         visitorsTotal={visitorCounts.total}
+        cloudConnected={cloudConnected}
+        adminEmail={fbUser?.email}
         onClose={() => setAdminOpen(false)}
         onLogout={handleAdminLogout}
         onReload={async () => {

@@ -1,0 +1,208 @@
+{
+  "entities": {
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Public storefront configuration and branding synced across all devices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "tagline": { "type": "string", "maxLength": 240 },
+        "logo": { "type": "string", "maxLength": 80000 },
+        "whatsappNumber": { "type": "string", "maxLength": 24 },
+        "dialerNumber": { "type": "string", "maxLength": 24 },
+        "deliveryCharge": { "type": "number" },
+        "upiOwnerName": { "type": "string", "maxLength": 100 },
+        "upiId": { "type": "string", "maxLength": 100 },
+        "upiQrImage": { "type": "string", "maxLength": 120000 },
+        "footerText": { "type": "string", "maxLength": 240 },
+        "socials": { "type": "object" },
+        "pages": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "brandName",
+        "tagline",
+        "logo",
+        "whatsappNumber",
+        "dialerNumber",
+        "deliveryCharge",
+        "upiOwnerName",
+        "upiId",
+        "upiQrImage",
+        "footerText",
+        "socials",
+        "pages",
+        "updatedAt"
+      ]
+    },
+    "HeroSlide": {
+      "title": "HeroSlide",
+      "description": "Homepage hero slider banner.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "subtitle": { "type": "string", "maxLength": 260 },
+        "cta": { "type": "string", "maxLength": 60 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "linkUrl": { "type": "string", "maxLength": 500 },
+        "image": { "type": "string", "minLength": 1, "maxLength": 250000 },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "image", "order", "updatedAt"]
+    },
+    "AdBanner": {
+      "title": "AdBanner",
+      "description": "Mid-page promotional banner.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "subtitle": { "type": "string", "maxLength": 260 },
+        "linkUrl": { "type": "string", "maxLength": 500 },
+        "image": { "type": "string", "minLength": 1, "maxLength": 250000 },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "image", "order", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Store product category with bounded subcategories list.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "image": { "type": "string", "minLength": 1, "maxLength": 150000 },
+        "subcategories": { "type": "array" },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "image", "subcategories", "order", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Store catalog product with compressed images.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "subcategory": { "type": "string", "maxLength": 80 },
+        "quantity": { "type": "string", "maxLength": 60 },
+        "price": { "type": "number" },
+        "originalPrice": { "type": "number" },
+        "inStock": { "type": "boolean" },
+        "description": { "type": "string", "maxLength": 1000 },
+        "image": { "type": "string", "minLength": 1, "maxLength": 200000 },
+        "images": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "title",
+        "categoryId",
+        "subcategory",
+        "price",
+        "originalPrice",
+        "inStock",
+        "description",
+        "image",
+        "updatedAt"
+      ]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Customer review with moderation status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rating": { "type": "number" },
+        "date": { "type": "string", "maxLength": 24 },
+        "status": { "type": "string", "enum": ["approved", "pending"] },
+        "reply": { "type": "string", "maxLength": 500 },
+        "comment": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "rating", "date", "status", "reply", "comment", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order containing protected contact details.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userUid": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "mobile": { "type": "string", "maxLength": 24 },
+        "address": { "type": "string", "maxLength": 400 },
+        "items": { "type": "array" },
+        "total": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 60 },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Confirmed", "Shipped", "Delivered", "Cancelled"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "customerName",
+        "items",
+        "total",
+        "paymentMethod",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted server-managed admin allowlist document.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 }
+      }
+    }
+  },
+  "firestore": {
+    "/siteSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Public storefront settings document (main). Admin-writable only."
+    },
+    "/heroSlides/{slideId}": {
+      "schema": { "$ref": "#/entities/HeroSlide" },
+      "description": "Homepage hero slider banners. Public read, admin write."
+    },
+    "/adBanners/{bannerId}": {
+      "schema": { "$ref": "#/entities/AdBanner" },
+      "description": "Mid-page ad banners. Public read, admin write."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Store categories and subcategories. Public read, admin write."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Catalog products. Public read, admin write."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Customer reviews. Approved public read; admin full read/write."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Orders with PII restricted to order owner and admin."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role records. Self-read only, no client writes."
+    }
+  }
+}

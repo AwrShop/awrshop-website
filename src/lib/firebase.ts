@@ -1,0 +1,432 @@
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocFromServer,
+  getFirestore,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
+import type {
+  AdBanner,
+  Category,
+  HeroSlide,
+  Order,
+  Product,
+  Review,
+  SiteSettings,
+} from '../types';
+
+const app = initializeApp(firebaseConfig);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+
+export const ADMIN_EMAIL = 'vivibazar23@gmail.com';
+export const SITE_SETTINGS_DOC_ID = 'main';
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error:', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+export function isFirebaseAdminEmailVerified(user: User | null): boolean {
+  return Boolean(
+    user &&
+      user.emailVerified &&
+      user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+  );
+}
+
+export async function checkAdminDocExists(uid: string): Promise<boolean> {
+  try {
+    const snap = await getDoc(doc(db, 'admins', uid));
+    return snap.exists();
+  } catch {
+    return false;
+  }
+}
+
+export async function signInAdminWithPassword(password: string): Promise<{
+  user: User;
+  authorized: boolean;
+}> {
+  const result = await signInWithEmailAndPassword(
+    auth,
+    ADMIN_EMAIL,
+    password
+  );
+  const authorized =
+    isFirebaseAdminEmailVerified(result.user) ||
+    (await checkAdminDocExists(result.user.uid));
+  return { user: result.user, authorized };
+}
+
+export async function signOutFirebase(): Promise<void> {
+  await signOut(auth);
+}
+
+async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message.includes('the client is offline')
+    ) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+void testConnection();
+
+const clampStr = (val: string | undefined, max: number): string =>
+  String(val ?? '').slice(0, max);
+
+const safeId = (val: string): string =>
+  val.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || 'item-' + Date.now();
+
+function sanitizeSettingsPayload(s: SiteSettings) {
+  return {
+    id: SITE_SETTINGS_DOC_ID,
+    brandName: clampStr(s.brandName.trim() || 'AwrShop', 80),
+    tagline: clampStr(s.tagline, 240),
+    logo: clampStr(s.logo, 80000),
+    whatsappNumber: clampStr(s.whatsappNumber || '9059085972', 24),
+    dialerNumber: clampStr(s.dialerNumber || '9059085972', 24),
+    deliveryCharge: Math.max(0, Math.min(100000, Number(s.deliveryCharge || 0))),
+    upiOwnerName: clampStr(s.upiOwnerName, 100),
+    upiId: clampStr(s.upiId, 100),
+    upiQrImage: clampStr(s.upiQrImage, 120000),
+    footerText: clampStr(s.footerText, 240),
+    socials: {
+      dialer: clampStr(s.socials?.dialer || 'tel:9059085972', 80),
+      facebook: clampStr(s.socials?.facebook || 'https://facebook.com', 300),
+      instagram: clampStr(s.socials?.instagram || 'https://instagram.com', 300),
+      youtube: clampStr(s.socials?.youtube || 'https://youtube.com', 300),
+    },
+    pages: {
+      about: {
+        title: clampStr(s.pages?.about?.title || 'About Us', 80),
+        content: clampStr(s.pages?.about?.content || '', 4000),
+      },
+      terms: {
+        title: clampStr(s.pages?.terms?.title || 'Terms & Policies', 80),
+        content: clampStr(s.pages?.terms?.content || '', 4000),
+      },
+      contact: {
+        title: clampStr(s.pages?.contact?.title || 'Contact Us', 80),
+        content: clampStr(s.pages?.contact?.content || '', 4000),
+      },
+    },
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function sanitizeHeroSlidePayload(slide: HeroSlide) {
+  const id = safeId(slide.id);
+  const payload: Record<string, unknown> = {
+    id,
+    image: clampStr(slide.image, 250000),
+    order: Math.max(0, Math.min(1000, Number(slide.order ?? 0))),
+    updatedAt: serverTimestamp(),
+  };
+  if (slide.title !== undefined) payload.title = clampStr(slide.title, 120);
+  if (slide.subtitle !== undefined) payload.subtitle = clampStr(slide.subtitle, 260);
+  if (slide.cta !== undefined) payload.cta = clampStr(slide.cta, 60);
+  if (slide.categoryId !== undefined) payload.categoryId = clampStr(slide.categoryId, 128);
+  if (slide.linkUrl !== undefined) payload.linkUrl = clampStr(slide.linkUrl, 500);
+  return { id, payload };
+}
+
+function sanitizeAdBannerPayload(banner: AdBanner) {
+  const id = safeId(banner.id);
+  const payload: Record<string, unknown> = {
+    id,
+    image: clampStr(banner.image, 250000),
+    order: Math.max(0, Math.min(1000, Number(banner.order ?? 0))),
+    updatedAt: serverTimestamp(),
+  };
+  if (banner.title !== undefined) payload.title = clampStr(banner.title, 120);
+  if (banner.subtitle !== undefined) payload.subtitle = clampStr(banner.subtitle, 260);
+  if (banner.linkUrl !== undefined) payload.linkUrl = clampStr(banner.linkUrl, 500);
+  return { id, payload };
+}
+
+function sanitizeCategoryPayload(cat: Category) {
+  const id = safeId(cat.id);
+  const subs = (cat.subcategories || [])
+    .map((s) => clampStr(String(s).trim(), 80))
+    .filter(Boolean)
+    .slice(0, 30);
+  return {
+    id,
+    payload: {
+      id,
+      name: clampStr(cat.name.trim() || 'Category', 80),
+      image: clampStr(cat.image, 150000),
+      subcategories: subs,
+      order: Math.max(0, Math.min(1000, Number(cat.order ?? 0))),
+      updatedAt: serverTimestamp(),
+    },
+  };
+}
+
+function sanitizeProductPayload(prod: Product) {
+  const id = safeId(prod.id);
+  const imgs = (prod.images || [])
+    .map((u) => clampStr(String(u).trim(), 200000))
+    .filter(Boolean)
+    .slice(0, 3);
+  const payload: Record<string, unknown> = {
+    id,
+    title: clampStr(prod.title.trim() || 'Product', 140),
+    categoryId: clampStr(prod.categoryId || 'general', 128),
+    subcategory: clampStr(prod.subcategory || '', 80),
+    quantity: clampStr(prod.quantity || '', 60),
+    price: Math.max(0, Math.min(10000000, Number(prod.price || 0))),
+    originalPrice: Math.max(0, Math.min(10000000, Number(prod.originalPrice || 0))),
+    inStock: Boolean(prod.inStock),
+    description: clampStr(prod.description || '', 1000),
+    image: clampStr(prod.image, 200000),
+    images: imgs.length ? imgs : [clampStr(prod.image, 200000)],
+    updatedAt: serverTimestamp(),
+  };
+  return { id, payload };
+}
+
+function sanitizeReviewPayload(rev: Review) {
+  const id = safeId(rev.id);
+  return {
+    id,
+    payload: {
+      id,
+      name: clampStr(rev.name.trim() || 'Customer', 80),
+      rating: Math.max(1, Math.min(5, Number(rev.rating || 5))),
+      date: clampStr(rev.date || new Date().toISOString().split('T')[0], 24),
+      status: rev.status === 'approved' ? 'approved' : 'pending',
+      reply: clampStr(rev.reply || '', 500),
+      comment: clampStr(rev.comment.trim() || 'Great!', 600),
+      updatedAt: serverTimestamp(),
+    },
+  };
+}
+
+export async function saveCloudSettings(settings: SiteSettings): Promise<void> {
+  const path = `siteSettings/${SITE_SETTINGS_DOC_ID}`;
+  try {
+    await setDoc(doc(db, 'siteSettings', SITE_SETTINGS_DOC_ID), sanitizeSettingsPayload(settings));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function saveCloudHeroSlide(slide: HeroSlide): Promise<void> {
+  const { id, payload } = sanitizeHeroSlidePayload(slide);
+  try {
+    await setDoc(doc(db, 'heroSlides', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `heroSlides/${id}`);
+  }
+}
+
+export async function deleteCloudHeroSlide(slideId: string): Promise<void> {
+  const id = safeId(slideId);
+  try {
+    await deleteDoc(doc(db, 'heroSlides', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `heroSlides/${id}`);
+  }
+}
+
+export async function saveCloudAdBanner(banner: AdBanner): Promise<void> {
+  const { id, payload } = sanitizeAdBannerPayload(banner);
+  try {
+    await setDoc(doc(db, 'adBanners', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `adBanners/${id}`);
+  }
+}
+
+export async function saveCloudCategory(cat: Category): Promise<void> {
+  const { id, payload } = sanitizeCategoryPayload(cat);
+  try {
+    await setDoc(doc(db, 'categories', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `categories/${id}`);
+  }
+}
+
+export async function deleteCloudCategory(catId: string): Promise<void> {
+  const id = safeId(catId);
+  try {
+    await deleteDoc(doc(db, 'categories', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `categories/${id}`);
+  }
+}
+
+export async function saveCloudProduct(prod: Product): Promise<void> {
+  const { id, payload } = sanitizeProductPayload(prod);
+  try {
+    await setDoc(doc(db, 'products', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `products/${id}`);
+  }
+}
+
+export async function deleteCloudProduct(prodId: string): Promise<void> {
+  const id = safeId(prodId);
+  try {
+    await deleteDoc(doc(db, 'products', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `products/${id}`);
+  }
+}
+
+export async function saveCloudReview(rev: Review): Promise<void> {
+  const { id, payload } = sanitizeReviewPayload(rev);
+  try {
+    await setDoc(doc(db, 'reviews', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `reviews/${id}`);
+  }
+}
+
+export async function deleteCloudReview(revId: string): Promise<void> {
+  const id = safeId(revId);
+  try {
+    await deleteDoc(doc(db, 'reviews', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `reviews/${id}`);
+  }
+}
+
+export async function updateCloudOrderStatus(
+  orderId: string,
+  status: Order['status']
+): Promise<void> {
+  const id = safeId(orderId);
+  try {
+    await updateDoc(doc(db, 'orders', id), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `orders/${id}`);
+  }
+}
+
+export async function syncFullCatalogToCloud(data: {
+  settings: SiteSettings;
+  heroSlides: HeroSlide[];
+  adBanners: AdBanner[];
+  categories: Category[];
+  products: Product[];
+  reviews: Review[];
+}): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'siteSettings', SITE_SETTINGS_DOC_ID),
+      sanitizeSettingsPayload(data.settings)
+    );
+    for (const h of data.heroSlides.slice(0, 20)) {
+      const { id, payload } = sanitizeHeroSlidePayload(h);
+      batch.set(doc(db, 'heroSlides', id), payload);
+    }
+    for (const b of data.adBanners.slice(0, 20)) {
+      const { id, payload } = sanitizeAdBannerPayload(b);
+      batch.set(doc(db, 'adBanners', id), payload);
+    }
+    for (const c of data.categories.slice(0, 40)) {
+      const { id, payload } = sanitizeCategoryPayload(c);
+      batch.set(doc(db, 'categories', id), payload);
+    }
+    for (const p of data.products.slice(0, 100)) {
+      const { id, payload } = sanitizeProductPayload(p);
+      batch.set(doc(db, 'products', id), payload);
+    }
+    for (const r of data.reviews.slice(0, 50)) {
+      const { id, payload } = sanitizeReviewPayload(r);
+      batch.set(doc(db, 'reviews', id), payload);
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'batch_sync');
+  }
+}
+
+export async function seedCloudCatalogIfMissing(data: {
+  settings: SiteSettings;
+  heroSlides: HeroSlide[];
+  adBanners: AdBanner[];
+  categories: Category[];
+  products: Product[];
+  reviews: Review[];
+}): Promise<boolean> {
+  try {
+    const snap = await getDoc(doc(db, 'siteSettings', SITE_SETTINGS_DOC_ID));
+    if (snap.exists()) return false;
+    await syncFullCatalogToCloud(data);
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `siteSettings/${SITE_SETTINGS_DOC_ID}`);
+  }
+}
