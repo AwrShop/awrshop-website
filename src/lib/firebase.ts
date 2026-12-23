@@ -377,13 +377,20 @@ export async function saveCloudOrder(order: Order): Promise<void> {
     address: clampStr((order.address || '').trim(), 400),
     items: cleanItems,
     total: Math.max(0, Math.min(10000000, Number(order.total || 0))),
-    paymentMethod: clampStr(order.paymentMethod || 'COD', 60),
+    paymentMethod: clampStr(order.paymentMethod || 'COD Order', 60),
     status: 'Pending',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
   try {
-    await setDoc(doc(db, 'orders', id), payload);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'orders', id), payload);
+    batch.set(doc(db, 'orderStatus', id), {
+      id,
+      status: 'Pending',
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `orders/${id}`);
   }
@@ -395,6 +402,12 @@ export async function updateCloudOrderStatus(
 ): Promise<void> {
   const id = safeId(orderId);
   try {
+    // Update the PII-free status mirror even for older orders created before orderStatus existed
+    await setDoc(doc(db, 'orderStatus', id), {
+      id,
+      status,
+      updatedAt: serverTimestamp(),
+    });
     await updateDoc(doc(db, 'orders', id), {
       status,
       updatedAt: serverTimestamp(),
@@ -402,6 +415,38 @@ export async function updateCloudOrderStatus(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `orders/${id}`);
   }
+}
+
+const VALID_ORDER_STATUSES = new Set<Order['status']>([
+  'Pending',
+  'Confirmed',
+  'Shipped',
+  'Delivered',
+  'Cancelled',
+]);
+
+export async function getCloudOrderStatuses(
+  orderIds: string[]
+): Promise<Record<string, Order['status']>> {
+  const result: Record<string, Order['status']> = {};
+  const uniqueIds = Array.from(
+    new Set(orderIds.map((raw) => safeId(raw)).filter(Boolean))
+  ).slice(0, 20);
+  await Promise.all(
+    uniqueIds.map(async (id) => {
+      try {
+        const snap = await getDoc(doc(db, 'orderStatus', id));
+        if (!snap.exists()) return;
+        const st = String(snap.data().status || '') as Order['status'];
+        if (VALID_ORDER_STATUSES.has(st)) {
+          result[id] = st;
+        }
+      } catch {
+        // Ignore individual offline/missing status lookups
+      }
+    })
+  );
+  return result;
 }
 
 export async function syncFullCatalogToCloud(data: {

@@ -169,6 +169,20 @@
       "properties": {
         "email": { "type": "string", "maxLength": 160 }
       }
+    },
+    "OrderStatus": {
+      "title": "OrderStatus",
+      "description": "Minimal PII-free status mirror so customers can check live order status updates from Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Confirmed", "Shipped", "Delivered", "Cancelled"]
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "status", "updatedAt"]
     }
   },
   "firestore": {
@@ -198,7 +212,11 @@
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
-      "description": "Orders with PII restricted to order owner and admin."
+      "description": "Orders with PII restricted to admin read/update; validated write-only customer submission."
+    },
+    "/orderStatus/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderStatus" },
+      "description": "PII-free order status lookup by exact order ID (no list access)."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },

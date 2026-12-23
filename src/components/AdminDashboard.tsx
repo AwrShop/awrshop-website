@@ -1585,6 +1585,26 @@ export function AdminDashboard({
                 orders.map((o) => {
                   const isOpen = expandedOrderId === o.id;
                   const itemsList = Array.isArray(o.items) ? o.items : [];
+                  const pmLower = String(o.paymentMethod || '').toLowerCase();
+                  const typeBadge = pmLower.includes('whatsapp')
+                    ? {
+                        label: 'WhatsApp Order',
+                        cls: 'bg-green-50 text-green-700 border-green-200',
+                      }
+                    : pmLower.includes('upi')
+                    ? {
+                        label: 'UPI Order',
+                        cls: 'bg-tealDeep/10 text-tealDeep border-tealDeep/20',
+                      }
+                    : pmLower.includes('cod')
+                    ? {
+                        label: 'COD Order',
+                        cls: 'bg-amber-50 text-amber-800 border-amber-200',
+                      }
+                    : {
+                        label: o.paymentMethod || 'Order',
+                        cls: 'bg-canvas text-ink/80 border-amber-900/15',
+                      };
                   return (
                     <div
                       key={o.id}
@@ -1604,6 +1624,11 @@ export function AdminDashboard({
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-bold text-sm text-tealDeep">
                               #{o.id}
+                            </span>
+                            <span
+                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${typeBadge.cls}`}
+                            >
+                              {typeBadge.label}
                             </span>
                             <span className="text-xs text-muted">
                               {o.customerName || 'Customer'}

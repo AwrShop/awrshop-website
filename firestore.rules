@@ -190,6 +190,14 @@ service cloud.firestore {
         && data.updatedAt is timestamp && data.updatedAt == request.time;
     }
 
+    function isValidOrderStatus(data) {
+      return data.keys().hasAll(['id', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'status', 'updatedAt'])
+        && isValidId(data.id)
+        && data.status in ['Pending', 'Confirmed', 'Shipped', 'Delivered', 'Cancelled']
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
     // Public storefront settings (no passwords or secrets stored here)
     match /siteSettings/{settingId} {
       allow get: if isValidId(settingId);
@@ -282,6 +290,22 @@ service cloud.firestore {
       allow update: if isAdmin() && isValidId(orderId) && isValidOrder(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly([
         'status', 'updatedAt'
       ]);
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // PII-free order status mirror: exact-ID read only (no list), customer creates Pending, admin updates any status
+    match /orderStatus/{orderId} {
+      allow get: if isValidId(orderId);
+      allow list: if false;
+      allow create: if isValidId(orderId)
+        && isValidOrderStatus(incoming())
+        && incoming().id == orderId
+        && (isAdmin() || incoming().status == 'Pending');
+      allow update: if isAdmin()
+        && isValidId(orderId)
+        && isValidOrderStatus(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(orderId);
     }
 

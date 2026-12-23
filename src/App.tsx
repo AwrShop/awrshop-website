@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Facebook,
   Instagram,
   MessageCircle,
   PenLine,
   Phone,
   Plus,
+  RefreshCw,
   Search,
   Star,
   Youtube,
@@ -55,6 +58,7 @@ import {
   auth,
   checkAdminDocExists,
   db,
+  getCloudOrderStatuses,
   handleFirestoreError,
   isFirebaseAdminEmailVerified,
   saveCloudOrder,
@@ -125,6 +129,10 @@ export default function App() {
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [visitorCounts, setVisitorCounts] = useState({ today: 0, total: 0 });
+  const [expandedUserOrderId, setExpandedUserOrderId] = useState<string | null>(
+    null
+  );
+  const [refreshingOrders, setRefreshingOrders] = useState(false);
 
   const reviewsRef = useRef<HTMLDivElement | null>(null);
   const categoriesRef = useRef<HTMLElement | null>(null);
@@ -607,6 +615,50 @@ export default function App() {
     };
   }, [authReady, isAdmin]);
 
+  // Refresh live order statuses set by Admin for the customer's local orders
+  const ordersRef = useRef<Order[]>([]);
+  useEffect(() => {
+    ordersRef.current = orders;
+  }, [orders]);
+
+  const refreshOrderStatuses = useCallback(async (manual = false) => {
+    const current = ordersRef.current;
+    if (!current.length) return;
+    if (manual) setRefreshingOrders(true);
+    try {
+      const ids = current.slice(0, 20).map((o) => o.id);
+      const liveMap = await getCloudOrderStatuses(ids);
+      let changed = false;
+      const updated = current.map((o) => {
+        const liveStatus = liveMap[o.id];
+        if (liveStatus && liveStatus !== o.status) {
+          changed = true;
+          return { ...o, status: liveStatus };
+        }
+        return o;
+      });
+      if (changed) {
+        setOrders(updated);
+        for (const o of updated) {
+          if (liveMap[o.id] && liveMap[o.id] !== current.find((c) => c.id === o.id)?.status) {
+            await idbPut('orders', o).catch(() => undefined);
+          }
+        }
+        if (manual) showToast('Order status updated', 'success');
+      } else if (manual) {
+        showToast('Orders are up to date', 'info');
+      }
+    } finally {
+      if (manual) setRefreshingOrders(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    if (activeView === 'orders' && authReady && !isAdmin && ordersRef.current.length > 0) {
+      void refreshOrderStatuses(false);
+    }
+  }, [activeView, authReady, isAdmin, refreshOrderStatuses]);
+
   // Hero autoplay
   useEffect(() => {
     if (heroSlides.length <= 1) return;
@@ -716,7 +768,7 @@ export default function App() {
   };
 
   const placeOrder = async (
-    payload: Omit<Order, 'id' | 'createdAt' | 'status'>
+    payload: Omit<Order, 'id' | 'createdAt' | 'status'> & { id?: string }
   ) => {
     if (!currentUser) {
       showToast('Please login to place an order', 'info');
@@ -724,9 +776,12 @@ export default function App() {
       setAuthOpen(true);
       return;
     }
+    const orderId = (payload.id || '').trim() || 'ORD' + Date.now().toString().slice(-6);
+    const { id: _unusedId, ...rest } = payload;
+    void _unusedId;
     const order: Order = {
-      id: 'ORD' + Date.now().toString().slice(-6),
-      ...payload,
+      ...rest,
+      id: orderId,
       customerName: payload.customerName.trim() || currentUser.name,
       mobile: (payload.mobile || currentUser.mobile).trim(),
       status: 'Pending',
@@ -749,11 +804,15 @@ export default function App() {
       )
     );
     setCartOpen(false);
+    setExpandedUserOrderId(order.id);
     setNavHighlight('orders');
     setActiveView('orders');
+    const isWhatsApp = order.paymentMethod.toLowerCase().includes('whatsapp');
     showToast(
       syncedToCloud
-        ? `Order #${order.id} placed successfully`
+        ? isWhatsApp
+          ? `Order #${order.id} saved & opened in WhatsApp`
+          : `Order #${order.id} placed successfully`
         : `Order #${order.id} saved (offline — will sync once online)`,
       syncedToCloud ? 'success' : 'info'
     );
@@ -1414,35 +1473,177 @@ export default function App() {
         {/* Orders View */}
         {activeView === 'orders' && (
           <div className="max-w-2xl mx-auto space-y-4 fade-in">
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-tealDeep">
-              Your Orders
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-tealDeep">
+                Your Orders
+              </h2>
+              {orders.length > 0 && !isAdmin && (
+                <button
+                  type="button"
+                  disabled={refreshingOrders}
+                  onClick={() => void refreshOrderStatuses(true)}
+                  className="px-3 py-1.5 rounded-xl bg-white border border-amber-900/15 text-xs font-semibold text-tealDeep flex items-center gap-1.5 hover:bg-amber-50 transition cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${refreshingOrders ? 'animate-spin' : ''}`}
+                  />
+                  Refresh
+                </button>
+              )}
+            </div>
             {orders.length === 0 ? (
               <div className="bg-surface rounded-2xl p-10 text-center text-muted text-sm shadow-card">
                 No orders placed yet.
               </div>
             ) : (
-              orders.map((o) => (
-                <div
-                  key={o.id}
-                  className="bg-surface rounded-2xl p-4 shadow-card border border-amber-900/10 space-y-1.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-tealDeep">
-                      #{o.id}
-                    </span>
-                    <span className="text-xs font-semibold text-terracotta">
-                      {o.status}
-                    </span>
+              orders.map((o) => {
+                const isOpen = expandedUserOrderId === o.id;
+                const itemsList = Array.isArray(o.items) ? o.items : [];
+                const pmLower = String(o.paymentMethod || '').toLowerCase();
+                const typeBadge = pmLower.includes('whatsapp')
+                  ? {
+                      label: 'WhatsApp Order',
+                      cls: 'bg-green-50 text-green-700 border-green-200',
+                    }
+                  : pmLower.includes('upi')
+                  ? {
+                      label: 'UPI Order',
+                      cls: 'bg-tealDeep/10 text-tealDeep border-tealDeep/20',
+                    }
+                  : pmLower.includes('cod')
+                  ? {
+                      label: 'COD Order',
+                      cls: 'bg-amber-50 text-amber-800 border-amber-200',
+                    }
+                  : {
+                      label: o.paymentMethod || 'Order',
+                      cls: 'bg-canvas text-ink/80 border-amber-900/15',
+                    };
+                const statusCls =
+                  o.status === 'Delivered'
+                    ? 'bg-green-50 text-green-700 border-green-200'
+                    : o.status === 'Shipped'
+                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                    : o.status === 'Confirmed'
+                    ? 'bg-tealDeep/10 text-tealDeep border-tealDeep/20'
+                    : o.status === 'Cancelled'
+                    ? 'bg-red-50 text-red-700 border-red-200'
+                    : 'bg-terracotta/10 text-terracotta border-terracotta/20';
+
+                return (
+                  <div
+                    key={o.id}
+                    className="bg-surface rounded-2xl shadow-card border border-amber-900/10 overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedUserOrderId((prev) =>
+                          prev === o.id ? null : o.id
+                        )
+                      }
+                      className="w-full p-4 text-left space-y-1.5 cursor-pointer"
+                      aria-expanded={isOpen}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-sm text-tealDeep">
+                            #{o.id}
+                          </span>
+                          <span
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${typeBadge.cls}`}
+                          >
+                            {typeBadge.label}
+                          </span>
+                        </div>
+                        <span
+                          className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${statusCls}`}
+                        >
+                          {o.status}
+                        </span>
+                      </div>
+                      <p className="text-xs text-muted">
+                        {o.createdAt.split('T')[0]} · {o.paymentMethod} ·{' '}
+                        {itemsList.length} item{itemsList.length === 1 ? '' : 's'}
+                      </p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-bold text-ink tabular-nums">
+                          Total: {formatCurrency(o.total)}
+                        </p>
+                        <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-tealDeep">
+                          {isOpen ? 'Hide items' : 'View items'}
+                          {isOpen ? (
+                            <ChevronUp className="w-3.5 h-3.5" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          )}
+                        </span>
+                      </div>
+                    </button>
+
+                    {isOpen && (
+                      <div className="px-4 pb-4 pt-2 border-t border-amber-900/10 bg-canvas/50 space-y-3 fade-in">
+                        {(o.address || o.createdAt) && (
+                          <div className="text-xs text-ink/85 space-y-0.5">
+                            {o.createdAt && (
+                              <p className="text-[11px] text-muted">
+                                Placed: {new Date(o.createdAt).toLocaleString()}
+                              </p>
+                            )}
+                            {o.address && (
+                              <p>
+                                <strong className="text-tealDeep">
+                                  Delivery Address:
+                                </strong>{' '}
+                                {o.address}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="space-y-2">
+                          <p className="text-[11px] font-bold text-tealDeep">
+                            Items ({itemsList.length})
+                          </p>
+                          {itemsList.length === 0 ? (
+                            <p className="text-xs text-muted">
+                              No items recorded for this order.
+                            </p>
+                          ) : (
+                            itemsList.map((item, idx) => (
+                              <div
+                                key={(item.productId || item.id || 'item') + idx}
+                                className="flex items-center justify-between gap-3 bg-white p-2.5 rounded-xl border border-amber-900/10"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {item.image && (
+                                    <img
+                                      src={item.image}
+                                      alt={item.title}
+                                      className="w-10 h-10 rounded-lg object-cover bg-canvas shrink-0"
+                                    />
+                                  )}
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-bold text-ink truncate">
+                                      {item.title}
+                                    </p>
+                                    <p className="text-[11px] text-muted tabular-nums">
+                                      Qty: {item.qty} × {formatCurrency(item.price)}
+                                    </p>
+                                  </div>
+                                </div>
+                                <span className="text-xs font-bold text-tealDeep tabular-nums shrink-0">
+                                  {formatCurrency(item.price * item.qty)}
+                                </span>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <p className="text-xs text-muted">
-                    {o.createdAt.split('T')[0]} · {o.paymentMethod}
-                  </p>
-                  <p className="text-sm font-bold text-ink tabular-nums">
-                    Total: {formatCurrency(o.total)}
-                  </p>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         )}

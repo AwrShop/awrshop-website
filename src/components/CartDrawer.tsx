@@ -19,7 +19,9 @@ interface CartDrawerProps {
   currentUser: AuthUser | null;
   onClose: () => void;
   onUpdateQty: (productId: string, delta: number) => void;
-  onPlaceOrder: (order: Omit<Order, 'id' | 'createdAt' | 'status'>) => Promise<void>;
+  onPlaceOrder: (
+    order: Omit<Order, 'id' | 'createdAt' | 'status'> & { id?: string }
+  ) => Promise<void>;
   onRequireLogin: () => void;
   onToast: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
@@ -91,8 +93,9 @@ export function CartDrawer({
     return true;
   };
 
-  const handleWhatsAppOrder = () => {
+  const handleWhatsAppOrder = async () => {
     if (!ensureLoggedIn()) return;
+    if (!items.length || submitting) return;
     const custName = (name.trim() || currentUser?.name || '').trim();
     const custMobile = (mobile.trim() || currentUser?.mobile || '').trim();
     const custAddress = address.trim();
@@ -110,7 +113,13 @@ export function CartDrawer({
     } catch {
       // Ignore storage errors
     }
-    const orderId = 'FC' + Date.now().toString().slice(-6);
+    const orderId = 'ORD' + Date.now().toString().slice(-6);
+    const paymentLabel =
+      payMethod === 'UPI'
+        ? utr.trim()
+          ? `WhatsApp Order (UPI - ${utr.trim()})`
+          : 'WhatsApp Order (UPI)'
+        : 'WhatsApp Order (COD)';
     const divider = '━━━━━━━━━━━━━━━━';
     const itemBlocks = items.map(
       (i, idx) =>
@@ -135,7 +144,7 @@ export function CartDrawer({
       `👤 *Name:* ${custName}`,
       `📞 *Mobile:* ${custMobile}`,
       `📍 *Address:* ${custAddress}`,
-      `💳 *Payment:* ${payMethod === 'UPI' ? `UPI${utr.trim() ? ` (${utr.trim()})` : ''}` : 'COD'}`,
+      `💳 *Payment:* ${paymentLabel}`,
     ];
     const waPhone = formatWhatsAppPhone(settings.whatsappNumber);
     const url = `https://wa.me/${waPhone}?text=${encodeURIComponent(lines.join('\n'))}`;
@@ -143,7 +152,25 @@ export function CartDrawer({
     link.href = url;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
+    // Open WhatsApp synchronously inside the click gesture so mobile/desktop browsers allow it
     link.click();
+
+    setSubmitting(true);
+    try {
+      await onPlaceOrder({
+        id: orderId,
+        customerName: custName || 'Customer',
+        mobile: custMobile,
+        address: custAddress,
+        items: [...items],
+        total,
+        paymentMethod: paymentLabel,
+      });
+      setStep('cart');
+      setUtr('');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleCopyUpi = async () => {
@@ -178,9 +205,9 @@ export function CartDrawer({
         paymentMethod:
           payMethod === 'UPI'
             ? utr.trim()
-              ? `UPI (${utr.trim()})`
-              : 'UPI Scanner'
-            : 'COD',
+              ? `UPI Order (${utr.trim()})`
+              : 'UPI Order'
+            : 'COD Order',
       });
       setStep('cart');
       setUtr('');
@@ -418,11 +445,12 @@ export function CartDrawer({
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={handleWhatsAppOrder}
-                  className="py-2.5 rounded-xl btn-whatsapp text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="py-2.5 rounded-xl btn-whatsapp text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   <MessageCircle className="w-4 h-4" />
-                  WhatsApp
+                  {submitting ? 'Saving...' : 'WhatsApp'}
                 </button>
                 <button
                   type="button"
@@ -436,12 +464,13 @@ export function CartDrawer({
               <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={handleWhatsAppOrder}
-                  className="py-3 rounded-xl btn-whatsapp text-white text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                  className="py-3 rounded-xl btn-whatsapp text-white text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
                   title="Send formatted order on WhatsApp"
                 >
                   <MessageCircle className="w-4 h-4" />
-                  WhatsApp
+                  {submitting ? 'Saving...' : 'WhatsApp'}
                 </button>
                 <button
                   type="submit"
