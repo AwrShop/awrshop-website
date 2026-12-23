@@ -53,7 +53,14 @@ import {
   syncFullCatalogToCloud,
   updateCloudOrderStatus,
 } from '../lib/firebase';
-import { DEFAULT_LOGO_SVG, DEFAULT_UPI_QR_SVG } from '../lib/seedData';
+import {
+  DEFAULT_LOGO_SVG,
+  DEFAULT_UPI_ID,
+  DEFAULT_UPI_QR_IMAGE,
+  DEFAULT_UPI_QR_SVG,
+  FRESH_VEGGIE_CATEGORIES,
+  FRESH_VEGGIE_PRODUCTS,
+} from '../lib/seedData';
 import {
   idbDelete,
   idbPut,
@@ -118,6 +125,7 @@ export function AdminDashboard({
   // General form state
   const [genForm, setGenForm] = useState({
     brandName: settings.brandName,
+    whatsappNumber: settings.whatsappNumber || settings.dialerNumber || '9059085972',
     deliveryCharge: settings.deliveryCharge,
     footerText: settings.footerText,
     tagline: settings.tagline,
@@ -125,9 +133,12 @@ export function AdminDashboard({
     instagram: settings.socials?.instagram || '',
     youtube: settings.socials?.youtube || '',
     upiOwnerName: settings.upiOwnerName,
-    upiId: settings.upiId,
+    upiId: settings.upiId || DEFAULT_UPI_ID,
     logo: settings.logo,
-    upiQrImage: settings.upiQrImage,
+    upiQrImage:
+      !settings.upiQrImage || settings.upiQrImage === DEFAULT_UPI_QR_SVG
+        ? DEFAULT_UPI_QR_IMAGE
+        : settings.upiQrImage,
   });
 
   // Hero banner form state
@@ -181,6 +192,7 @@ export function AdminDashboard({
   useEffect(() => {
     setGenForm({
       brandName: settings.brandName,
+      whatsappNumber: settings.whatsappNumber || settings.dialerNumber || '9059085972',
       deliveryCharge: settings.deliveryCharge,
       footerText: settings.footerText,
       tagline: settings.tagline,
@@ -188,9 +200,12 @@ export function AdminDashboard({
       instagram: settings.socials?.instagram || '',
       youtube: settings.socials?.youtube || '',
       upiOwnerName: settings.upiOwnerName,
-      upiId: settings.upiId,
+      upiId: settings.upiId || DEFAULT_UPI_ID,
       logo: settings.logo,
-      upiQrImage: settings.upiQrImage,
+      upiQrImage:
+        !settings.upiQrImage || settings.upiQrImage === DEFAULT_UPI_QR_SVG
+          ? DEFAULT_UPI_QR_IMAGE
+          : settings.upiQrImage,
     });
     setAboutText(settings.pages.about.content);
     setTermsText(settings.pages.terms.content);
@@ -291,19 +306,23 @@ export function AdminDashboard({
   // --- Save handlers (instant live sync to every device) ---
   const saveGeneral = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanPhone =
+      genForm.whatsappNumber.replace(/\D/g, '') || '9059085972';
     const updated: SiteSettings = {
       ...settings,
       brandName: genForm.brandName.trim() || 'AwrShop',
+      whatsappNumber: cleanPhone,
+      dialerNumber: cleanPhone,
       deliveryCharge: Number(genForm.deliveryCharge || 0),
       footerText: genForm.footerText.trim(),
       tagline: genForm.tagline.trim(),
       upiOwnerName: genForm.upiOwnerName.trim(),
-      upiId: genForm.upiId.trim(),
+      upiId: genForm.upiId.trim() || DEFAULT_UPI_ID,
       logo: genForm.logo,
-      upiQrImage: genForm.upiQrImage,
+      upiQrImage: genForm.upiQrImage || DEFAULT_UPI_QR_IMAGE,
       adminPasswordHash: '',
       socials: {
-        dialer: 'tel:9059085972',
+        dialer: `tel:${cleanPhone}`,
         facebook: genForm.facebook.trim() || 'https://facebook.com',
         instagram: genForm.instagram.trim() || 'https://instagram.com',
         youtube: genForm.youtube.trim() || 'https://youtube.com',
@@ -528,6 +547,53 @@ export function AdminDashboard({
     }
   };
 
+  const handleLoadFreshVeggiesAndScanner = async () => {
+    setCloudBusy(true);
+    try {
+      const catMap = new Map<string, Category>();
+      for (const c of FRESH_VEGGIE_CATEGORIES) catMap.set(c.id, c);
+      for (const c of categories) {
+        if (!catMap.has(c.id)) catMap.set(c.id, c);
+      }
+      const mergedCategories = Array.from(catMap.values()).map((c, idx) => ({
+        ...c,
+        order: idx,
+      }));
+
+      const prodMap = new Map<string, Product>();
+      for (const p of products) prodMap.set(p.id, p);
+      for (const p of FRESH_VEGGIE_PRODUCTS) prodMap.set(p.id, p);
+      const mergedProducts = Array.from(prodMap.values());
+
+      const updatedSettings: SiteSettings = {
+        ...settings,
+        upiId: DEFAULT_UPI_ID,
+        upiQrImage: DEFAULT_UPI_QR_IMAGE,
+        adminPasswordHash: '',
+      };
+
+      await idbPut('settings', updatedSettings);
+      await idbReplaceAll('categories', mergedCategories);
+      await idbReplaceAll('products', mergedProducts);
+
+      await syncFullCatalogToCloud({
+        settings: updatedSettings,
+        heroSlides,
+        adBanners,
+        categories: mergedCategories,
+        products: mergedProducts,
+        reviews: allReviews,
+      });
+      await onReload();
+      await refreshStorage();
+      onToast('Added 42 Fresh Veggie boxes & PhonePe QR scanner live!', 'success');
+    } catch {
+      onToast('Could not sync fresh veggies to cloud. Check connection.', 'error');
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
   const handleImportJson = async (file: File | undefined) => {
     if (!file) return;
     setCloudBusy(true);
@@ -711,10 +777,19 @@ export function AdminDashboard({
                     Direct Dialer &amp; WhatsApp
                   </label>
                   <input
-                    value="9059085972"
-                    readOnly
-                    className="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-neutral-100 border border-amber-900/15 text-sm text-muted cursor-not-allowed"
+                    type="tel"
+                    inputMode="tel"
+                    required
+                    value={genForm.whatsappNumber}
+                    onChange={(e) =>
+                      setGenForm({ ...genForm, whatsappNumber: e.target.value })
+                    }
+                    placeholder="e.g. 9059085972 or 919059085972"
+                    className="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm"
                   />
+                  <p className="text-[10px] text-muted mt-1">
+                    Updates Call button, WhatsApp footer, and order receipts live on every device.
+                  </p>
                 </div>
                 <div>
                   <label className="text-xs font-bold text-tealDeep">
@@ -838,7 +913,12 @@ export function AdminDashboard({
                 </div>
                 <div className="flex flex-wrap items-center gap-4">
                   <img
-                    src={genForm.upiQrImage || DEFAULT_UPI_QR_SVG}
+                    src={
+                      !genForm.upiQrImage ||
+                      genForm.upiQrImage === DEFAULT_UPI_QR_SVG
+                        ? DEFAULT_UPI_QR_IMAGE
+                        : genForm.upiQrImage
+                    }
                     alt="UPI QR preview"
                     className="w-24 h-24 rounded-xl object-contain bg-white border p-1"
                   />
@@ -1691,7 +1771,19 @@ export function AdminDashboard({
                     <RefreshCw className={`w-3.5 h-3.5 ${cloudBusy ? 'animate-spin' : ''}`} />
                     {cloudBusy ? 'Syncing...' : 'Sync All Items Now'}
                   </button>
+                  <button
+                    type="button"
+                    disabled={cloudBusy}
+                    onClick={handleLoadFreshVeggiesAndScanner}
+                    className="px-5 py-2.5 rounded-xl btn-accent text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <CloudUpload className="w-3.5 h-3.5" />
+                    Add 42 Fresh Veggies &amp; PhonePe QR
+                  </button>
                 </div>
+                <p className="text-[11px] text-muted leading-relaxed">
+                  Click &ldquo;Add 42 Fresh Veggies &amp; PhonePe QR&rdquo; once to push all Daily Vegetables (V01–V31), Leafy Vegetables (L01–L12), cut-box photos, and UPI scanner (9550075665@ybl) straight to every mobile and desktop without removing your custom items.
+                </p>
               </div>
 
               {/* Manual Export / Import Backup */}

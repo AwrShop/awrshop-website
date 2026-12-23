@@ -63,6 +63,8 @@ import {
 } from './lib/firebase';
 import {
   DEFAULT_LOGO_SVG,
+  DEFAULT_UPI_QR_IMAGE,
+  DEFAULT_UPI_QR_SVG,
   SEED_AD_BANNERS,
   SEED_CATEGORIES,
   SEED_HERO_SLIDES,
@@ -72,8 +74,8 @@ import {
 } from './lib/seedData';
 import { Header } from './components/Header';
 import { MobileBottomNav } from './components/MobileBottomNav';
-import { ProductModal } from './components/ProductModal';
-import { CartDrawer } from './components/CartDrawer';
+import { ProductModal, type ProductVariantChoice } from './components/ProductModal';
+import { CartDrawer, formatWhatsAppPhone } from './components/CartDrawer';
 import { AuthModal } from './components/AuthModal';
 import { InfoModal } from './components/InfoModal';
 import { AdminDashboard } from './components/AdminDashboard';
@@ -141,15 +143,22 @@ export default function App() {
       const rawSettings =
         (await idbGet<SiteSettings>('settings', 'site_settings')) ||
         SEED_SETTINGS;
+      const cleanPhone =
+        String(rawSettings.whatsappNumber || rawSettings.dialerNumber || '9059085972').replace(/\D/g, '') ||
+        '9059085972';
       const mergedSettings: SiteSettings = {
         ...SEED_SETTINGS,
         ...rawSettings,
-        whatsappNumber: '9059085972',
-        dialerNumber: '9059085972',
+        whatsappNumber: cleanPhone,
+        dialerNumber: String(rawSettings.dialerNumber || cleanPhone).replace(/\D/g, '') || cleanPhone,
+        upiQrImage:
+          !rawSettings.upiQrImage || rawSettings.upiQrImage === DEFAULT_UPI_QR_SVG
+            ? DEFAULT_UPI_QR_IMAGE
+            : rawSettings.upiQrImage,
         socials: {
           ...SEED_SETTINGS.socials,
           ...(rawSettings.socials || {}),
-          dialer: 'tel:9059085972',
+          dialer: `tel:${String(rawSettings.dialerNumber || cleanPhone).replace(/\D/g, '') || cleanPhone}`,
         },
         github: {
           owner: rawSettings.github?.owner?.trim() || 'AwrShop',
@@ -336,23 +345,32 @@ export default function App() {
           setCloudConnected(true);
           if (!snap.exists()) return;
           const d = snap.data() as Record<string, unknown>;
+          const liveWa =
+            String(d.whatsappNumber || d.dialerNumber || SEED_SETTINGS.whatsappNumber).replace(/\D/g, '') ||
+            SEED_SETTINGS.whatsappNumber;
+          const liveDialer =
+            String(d.dialerNumber || liveWa).replace(/\D/g, '') || liveWa;
+          const rawQr = String(d.upiQrImage ?? SEED_SETTINGS.upiQrImage);
           const merged: SiteSettings = {
             ...SEED_SETTINGS,
             brandName: String(d.brandName ?? SEED_SETTINGS.brandName),
             tagline: String(d.tagline ?? SEED_SETTINGS.tagline),
             logo: String(d.logo ?? SEED_SETTINGS.logo),
-            whatsappNumber: '9059085972',
-            dialerNumber: '9059085972',
+            whatsappNumber: liveWa,
+            dialerNumber: liveDialer,
             deliveryCharge: Number(d.deliveryCharge ?? SEED_SETTINGS.deliveryCharge),
             upiOwnerName: String(d.upiOwnerName ?? SEED_SETTINGS.upiOwnerName),
             upiId: String(d.upiId ?? SEED_SETTINGS.upiId),
-            upiQrImage: String(d.upiQrImage ?? SEED_SETTINGS.upiQrImage),
+            upiQrImage:
+              !rawQr || rawQr === DEFAULT_UPI_QR_SVG
+                ? DEFAULT_UPI_QR_IMAGE
+                : rawQr,
             footerText: String(d.footerText ?? SEED_SETTINGS.footerText),
             adminPasswordHash: '',
             socials: {
               ...SEED_SETTINGS.socials,
               ...((d.socials as SiteSettings['socials']) || {}),
-              dialer: 'tel:9059085972',
+              dialer: `tel:${liveDialer}`,
             },
             pages: {
               about: {
@@ -652,8 +670,14 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const addToCart = async (product: Product) => {
-    const key = String(product.id);
+  const addToCart = async (product: Product, variant?: ProductVariantChoice) => {
+    const key = variant
+      ? `${String(product.id)}__${variant.label}`
+      : String(product.id);
+    const title = variant
+      ? `${product.title} — ${variant.label}`
+      : product.title;
+    const price = variant ? Number(variant.price) : Number(product.price);
     const existing = await idbGet<CartItem>('cart', key);
     if (existing) {
       await idbPut('cart', { ...existing, qty: Number(existing.qty || 0) + 1 });
@@ -661,14 +685,14 @@ export default function App() {
       await idbPut('cart', {
         id: key,
         productId: key,
-        title: product.title,
-        price: Number(product.price),
+        title,
+        price,
         image: product.image,
         qty: 1,
       });
     }
     setCart(await idbGetAll<CartItem>('cart'));
-    showToast(`Added "${product.title}" to cart`, 'success');
+    showToast(`Added "${title}" to cart`, 'success');
   };
 
   const updateCartQty = async (productId: string, delta: number) => {
@@ -1418,14 +1442,14 @@ export default function App() {
 
           <div className="flex items-center justify-center gap-2.5">
             <a
-              href="tel:9059085972"
+              href={`tel:${(settings.dialerNumber || settings.whatsappNumber || '9059085972').replace(/\D/g, '') || '9059085972'}`}
               aria-label="Call us"
               className="w-8 h-8 rounded-full bg-white/15 hover:bg-sage text-white flex items-center justify-center transition"
             >
               <Phone className="w-3.5 h-3.5" />
             </a>
             <a
-              href="https://wa.me/919059085972"
+              href={`https://wa.me/${formatWhatsAppPhone(settings.whatsappNumber)}`}
               target="_blank"
               rel="noopener noreferrer"
               aria-label="WhatsApp"
@@ -1485,8 +1509,8 @@ export default function App() {
         brandName={settings.brandName}
         onClose={closeProduct}
         onAddToCart={addToCart}
-        onBuyNow={async (prod) => {
-          await addToCart(prod);
+        onBuyNow={async (prod, variant) => {
+          await addToCart(prod, variant);
           closeProduct();
           setCartOpen(true);
         }}

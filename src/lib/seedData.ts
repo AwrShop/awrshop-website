@@ -15,6 +15,18 @@ export const IMG_WATCH = '/src/assets/images/prod_leather_watch_1798019428764.jp
 export const IMG_HONEY = '/src/assets/images/prod_raw_honey_1798019428004.jpg';
 export const IMG_HEADPHONES = '/src/assets/images/prod_studio_headphones_1798019429904.jpg';
 
+// Generated cut & packed vegetable box photos
+export const IMG_CUT_GREEN_BOX = '/src/assets/images/cut_green_veggies_box_1798030324264.jpg';
+export const IMG_CUT_ROOT_BOX = '/src/assets/images/cut_root_veggies_box_1798030328227.jpg';
+export const IMG_CUT_ONION_TOMATO_BOX = '/src/assets/images/cut_onion_tomato_box_1798030327961.jpg';
+export const IMG_CUT_GOURD_BOX = '/src/assets/images/cut_gourd_mix_box_1798030328427.jpg';
+export const IMG_LEAFY_PALAK_BOX = '/src/assets/images/fresh_leafy_palak_box_1798030328174.jpg';
+export const IMG_LEAFY_HERBS_BOX = '/src/assets/images/fresh_herbs_coriander_box_1798030329423.jpg';
+
+// User-provided PhonePe UPI QR Scanner image
+export const DEFAULT_UPI_QR_IMAGE = '/assets/aistudio/Screenshot_20261223-142423_2_db2d0c2f.jpg';
+export const DEFAULT_UPI_ID = '9550075665@ybl';
+
 function makeArtSvg(
   bg1: string,
   bg2: string,
@@ -134,10 +146,10 @@ export const SEED_SETTINGS: SiteSettings = {
   logo: DEFAULT_LOGO_SVG,
   whatsappNumber: '9059085972',
   dialerNumber: '9059085972',
-  deliveryCharge: 49,
+  deliveryCharge: 30,
   upiOwnerName: 'AwrShop Store Owner',
-  upiId: 'awrshop@upi',
-  upiQrImage: DEFAULT_UPI_QR_SVG,
+  upiId: DEFAULT_UPI_ID,
+  upiQrImage: DEFAULT_UPI_QR_IMAGE,
   footerText: '© 2026 AwrShop. Crafted with care for seamless shopping.',
   adminPasswordHash: '',
   socials: {
@@ -150,7 +162,7 @@ export const SEED_SETTINGS: SiteSettings = {
     about: {
       title: 'About Us',
       content:
-        'Welcome to AwrShop!\n\nWe bring curated everyday essentials—from farm-fresh veggies and groceries to stylish clothing, accessories, stationery, and smart gadgets—straight to your doorstep.\n\nOur promise is quality, warmth, and trustworthy service with seamless ordering.',
+        'Welcome to AwrShop!\n\nWe bring curated everyday essentials—from farm-fresh cut & packed vegetables and leafy greens to groceries, clothing, accessories, stationery, and smart gadgets—straight to your doorstep.\n\nOur promise is quality, warmth, and trustworthy service with seamless ordering.',
     },
     terms: {
       title: 'Terms & Policies',
@@ -175,11 +187,11 @@ export const SEED_SETTINGS: SiteSettings = {
 export const SEED_HERO_SLIDES: HeroSlide[] = [
   {
     id: 'hero-1',
-    title: 'Fresh Harvest, Delivered Daily',
-    subtitle: 'Farm-fresh vegetables and pantry staples handpicked for your kitchen.',
-    cta: 'Shop Fresh Veggies',
-    categoryId: 'cat-veggies',
-    image: IMG_HERO_HARVEST,
+    title: 'Fresh Cut & Packed, Ready to Cook',
+    subtitle: 'Daily vegetables and cleaned leafy greens hygienically chopped and packed in boxes.',
+    cta: 'Shop Daily Veggies',
+    categoryId: 'cat-daily-veggies',
+    image: IMG_CUT_GREEN_BOX,
     order: 0,
   },
   {
@@ -196,9 +208,9 @@ export const SEED_HERO_SLIDES: HeroSlide[] = [
 export const SEED_AD_BANNERS: AdBanner[] = [
   {
     id: 'ad-1',
-    title: 'Wellness Harvest Bundle',
-    subtitle: 'Farm-fresh organic veggies & raw wildflower honey delivered together.',
-    image: IMG_HERO_HARVEST,
+    title: 'Fresh Leafy & Herb Boxes',
+    subtitle: 'Cleaned palak, methi, coriander, mint, gongura & curry leaves packed fresh daily.',
+    image: IMG_LEAFY_PALAK_BOX,
     order: 0,
   },
   {
@@ -210,52 +222,171 @@ export const SEED_AD_BANNERS: AdBanner[] = [
   },
 ];
 
+export const FRESH_VEGGIE_CATEGORIES: Category[] = [
+  {
+    id: 'cat-daily-veggies',
+    name: 'Daily Vegetables',
+    image: IMG_CUT_GREEN_BOX,
+    subcategories: ['Cut & Packed Boxes', 'Root & Tubers', 'Gourds & Beans', 'Kitchen Basics'],
+    order: 0,
+  },
+  {
+    id: 'cat-leafy-veggies',
+    name: 'Leafy Vegetables',
+    image: IMG_LEAFY_PALAK_BOX,
+    subcategories: ['Cleaned Greens', 'Fresh Herbs & Bunches'],
+    order: 1,
+  },
+];
+
 export const SEED_CATEGORIES: Category[] = [
+  ...FRESH_VEGGIE_CATEGORIES,
   {
     id: 'cat-veggies',
     name: 'Fresh Veggies',
     image: IMG_VEGGIES,
     subcategories: ['Leafy Greens', 'Root Veggies', 'Organic'],
-    order: 0,
+    order: 2,
   },
   {
     id: 'cat-accessories',
     name: 'Accessories',
     image: IMG_WATCH,
     subcategories: ['Watches', 'Bags', 'Jewelry'],
-    order: 1,
+    order: 3,
   },
   {
     id: 'cat-stationary',
     name: 'Stationery',
     image: SVG_STATIONERY,
     subcategories: ['Notebooks', 'Pens', 'Art Supplies'],
-    order: 2,
+    order: 4,
   },
   {
     id: 'cat-grocery',
     name: 'Grocery',
     image: IMG_HONEY,
     subcategories: ['Spices', 'Grains', 'Oils & Honey'],
-    order: 3,
+    order: 5,
   },
   {
     id: 'cat-clothing',
     name: 'Clothing',
     image: SVG_CLOTHING,
     subcategories: ['Men', 'Women', 'Ethnic'],
-    order: 4,
+    order: 6,
   },
   {
     id: 'cat-gadgets',
     name: 'Gadgets',
     image: IMG_HEADPHONES,
     subcategories: ['Audio', 'Wearables', 'Chargers'],
-    order: 5,
+    order: 7,
   },
 ];
 
+function makeDailyVeg(
+  code: string,
+  name: string,
+  subcategory: string,
+  p250: number,
+  p500: number,
+  p1kg: number,
+  image: string,
+  note: string
+): Product {
+  const mrp = Math.round(p250 * 1.2);
+  return {
+    id: `veg-${code.toLowerCase()}`,
+    title: `${code} • ${name} (Cut & Packed Box)`,
+    categoryId: 'cat-daily-veggies',
+    subcategory,
+    quantity: '250g / 500g / 1kg',
+    price: p250,
+    originalPrice: mrp,
+    inStock: true,
+    description: `${note}\nToday's price: 250g ₹${p250} • 500g ₹${p500} • 1kg ₹${p1kg}`,
+    image,
+    images: [image, IMG_VEGGIES],
+  };
+}
+
+function makeLeafyVeg(
+  code: string,
+  name: string,
+  subcategory: string,
+  pBunch: number,
+  p250: number,
+  p500: number,
+  image: string,
+  note: string
+): Product {
+  const mrp = Math.round(pBunch * 1.25);
+  return {
+    id: `leaf-${code.toLowerCase()}`,
+    title: `${code} • ${name} (Fresh Packed)`,
+    categoryId: 'cat-leafy-veggies',
+    subcategory,
+    quantity: 'Bunch / 250g / 500g',
+    price: pBunch,
+    originalPrice: mrp,
+    inStock: true,
+    description: `${note}\nToday's price: Bunch ₹${pBunch} • 250g ₹${p250} • 500g ₹${p500}`,
+    image,
+    images: [image, IMG_VEGGIES],
+  };
+}
+
+export const FRESH_VEGGIE_PRODUCTS: Product[] = [
+  // Daily Vegetables (V01–V31, V24 omitted as per price sheet)
+  makeDailyVeg('V01', 'Ladies Finger', 'Cut & Packed Boxes', 28, 52, 98, IMG_CUT_GREEN_BOX, 'Fresh tender bhindi trimmed and sliced into crisp fry-ready pieces in a sealed box.'),
+  makeDailyVeg('V02', 'Dondakaya', 'Cut & Packed Boxes', 25, 46, 88, IMG_CUT_GREEN_BOX, 'Young ivy gourd washed and sliced neatly for curries and stir-fry.'),
+  makeDailyVeg('V03', 'Kakarakaya', 'Gourds & Beans', 30, 56, 105, IMG_CUT_GREEN_BOX, 'Fresh bitter gourd cleaned and sliced evenly in a hygienic box.'),
+  makeDailyVeg('V04', 'Sorakaya', 'Gourds & Beans', 24, 44, 82, IMG_CUT_GOURD_BOX, 'Peeled and cubed tender bottle gourd ready for sambar, dal, or curry.'),
+  makeDailyVeg('V05', 'Beerakaya', 'Gourds & Beans', 28, 52, 98, IMG_CUT_GREEN_BOX, 'Peeled and diced ridge gourd packed fresh for quick daily cooking.'),
+  makeDailyVeg('V06', 'Carrot', 'Root & Tubers', 26, 48, 92, IMG_CUT_ROOT_BOX, 'Sweet crunchy orange carrots peeled and diced neatly in a clear box.'),
+  makeDailyVeg('V07', 'Beans', 'Gourds & Beans', 34, 64, 120, IMG_CUT_GREEN_BOX, 'French beans stringed, trimmed, and cut into even cooking lengths.'),
+  makeDailyVeg('V08', 'Onion', 'Kitchen Basics', 22, 40, 75, IMG_CUT_ONION_TOMATO_BOX, 'Tear-free finely diced red onions packed fresh in an airtight prep box.'),
+  makeDailyVeg('V09', 'Tomato', 'Kitchen Basics', 20, 36, 68, IMG_CUT_ONION_TOMATO_BOX, 'Ripe farm red tomatoes washed and chopped cleanly for gravies & rasam.'),
+  makeDailyVeg('V10', 'Potato', 'Root & Tubers', 18, 34, 64, IMG_CUT_ROOT_BOX, 'Fresh peeled and cubed potatoes ready for curry, fry, or dum.'),
+  makeDailyVeg('V11', 'Beetroot', 'Root & Tubers', 24, 44, 84, IMG_CUT_ROOT_BOX, 'Peeled and finely diced vibrant red beetroot packed hygienically.'),
+  makeDailyVeg('V12', 'Chikudikaya', 'Gourds & Beans', 32, 60, 114, IMG_CUT_GREEN_BOX, 'Fresh broad beans cleaned and cut into bite-size pieces.'),
+  makeDailyVeg('V13', 'Goruchikudukaya', 'Gourds & Beans', 32, 60, 114, IMG_CUT_GREEN_BOX, 'Cluster beans trimmed, washed, and chopped ready to cook.'),
+  makeDailyVeg('V14', 'Vankaya', 'Cut & Packed Boxes', 24, 44, 84, IMG_CUT_GOURD_BOX, 'Fresh purple brinjal cut cleanly and packed for quick cooking.'),
+  makeDailyVeg('V15', 'Pumpkin', 'Gourds & Beans', 22, 40, 76, IMG_CUT_GOURD_BOX, 'Golden sweet pumpkin deseeded, peeled, and cubed in a clear box.'),
+  makeDailyVeg('V16', 'Potlakaya', 'Gourds & Beans', 26, 48, 90, IMG_CUT_GOURD_BOX, 'Fresh snake gourd cleaned, deseeded, and sliced neatly.'),
+  makeDailyVeg('V17', 'Peas', 'Cut & Packed Boxes', 45, 85, 160, IMG_CUT_GREEN_BOX, 'Fresh sweet shelled green peas packed ready for pulao and curries.'),
+  makeDailyVeg('V18', 'Cabbage', 'Cut & Packed Boxes', 20, 36, 68, IMG_CUT_GOURD_BOX, 'Crisp green cabbage thinly shredded and packed hygienically.'),
+  makeDailyVeg('V19', 'Cucumber', 'Cut & Packed Boxes', 20, 36, 68, IMG_CUT_GREEN_BOX, 'Fresh cool cucumber peeled and sliced for salads or raita.'),
+  makeDailyVeg('V20', 'Mirchi', 'Kitchen Basics', 28, 52, 98, IMG_CUT_ONION_TOMATO_BOX, 'Green chillies stemmed, washed, and slit or chopped neatly.'),
+  makeDailyVeg('V21', 'Corn Seeds', 'Cut & Packed Boxes', 38, 72, 136, IMG_CUT_GOURD_BOX, 'Tender sweet corn kernels freshly stripped and packed in a clear box.'),
+  makeDailyVeg('V22', 'Chamadumpalu', 'Root & Tubers', 28, 52, 98, IMG_CUT_ROOT_BOX, 'Fresh arbi (colocasia) cleaned and cut neatly for pulusu or fry.'),
+  makeDailyVeg('V23', 'Lemon', 'Kitchen Basics', 35, 65, 125, IMG_CUT_ONION_TOMATO_BOX, 'Juicy yellow lemons washed and packed fresh for everyday use.'),
+  makeDailyVeg('V25', 'Aratikaya', 'Cut & Packed Boxes', 24, 44, 82, IMG_CUT_GOURD_BOX, 'Raw green plantain peeled and cubed neatly for curry or bajji.'),
+  makeDailyVeg('V26', 'Dosakaya', 'Gourds & Beans', 24, 44, 82, IMG_CUT_GOURD_BOX, 'Yellow cucumber peeled, deseeded, and diced for dal or pachadi.'),
+  makeDailyVeg('V27', 'Mullangi', 'Root & Tubers', 22, 40, 76, IMG_CUT_ROOT_BOX, 'White radish peeled and sliced cleanly for sambar or salad.'),
+  makeDailyVeg('V28', 'Cauliflower', 'Cut & Packed Boxes', 30, 56, 106, IMG_CUT_GOURD_BOX, 'Crisp cauliflower separated into clean ready-to-cook florets.'),
+  makeDailyVeg('V29', 'Drumstick', 'Gourds & Beans', 36, 68, 128, IMG_CUT_GREEN_BOX, 'Tender drumsticks scraped and cut into even sambar lengths.'),
+  makeDailyVeg('V30', 'Garlic', 'Kitchen Basics', 68, 130, 250, IMG_CUT_ONION_TOMATO_BOX, 'Fresh hand-peeled garlic cloves ready straight from box to pan.'),
+  makeDailyVeg('V31', 'Ginger', 'Kitchen Basics', 55, 105, 200, IMG_CUT_ROOT_BOX, 'Washed, peeled, and sliced fresh ginger root in a sealed box.'),
+
+  // Leafy Vegetables (L01–L12)
+  makeLeafyVeg('L01', 'Palak', 'Cleaned Greens', 20, 32, 58, IMG_LEAFY_PALAK_BOX, 'Tender baby spinach leaves cleaned, trimmed, and packed in a crisp box.'),
+  makeLeafyVeg('L02', 'Menthi', 'Cleaned Greens', 20, 34, 62, IMG_LEAFY_PALAK_BOX, 'Fresh fenugreek leaves plucked clean and packed ready for dal or paratha.'),
+  makeLeafyVeg('L03', 'Thotakura', 'Cleaned Greens', 20, 30, 55, IMG_LEAFY_PALAK_BOX, 'Nutritious red & green amaranth leaves washed and packed fresh.'),
+  makeLeafyVeg('L04', 'Gongura', 'Cleaned Greens', 22, 34, 62, IMG_LEAFY_PALAK_BOX, 'Tangy Andhra sorrel leaves plucked clean and ready for pachadi or curry.'),
+  makeLeafyVeg('L05', 'Coriander', 'Fresh Herbs & Bunches', 18, 30, 55, IMG_LEAFY_HERBS_BOX, 'Aromatic green coriander trimmed cleanly in a moisture-lock box.'),
+  makeLeafyVeg('L06', 'Curry Leaves', 'Fresh Herbs & Bunches', 15, 28, 52, IMG_LEAFY_HERBS_BOX, 'Fragrant fresh curry leaves stripped clean and packed for tempering.'),
+  makeLeafyVeg('L07', 'Chukakura', 'Cleaned Greens', 22, 34, 62, IMG_LEAFY_PALAK_BOX, 'Fresh tangy sorrel greens cleaned and neatly packed for pappu.'),
+  makeLeafyVeg('L08', 'Mulagaku', 'Cleaned Greens', 24, 38, 70, IMG_LEAFY_PALAK_BOX, 'Nutrient-rich drumstick leaves cleaned off stems ready to cook.'),
+  makeLeafyVeg('L09', 'Pudina', 'Fresh Herbs & Bunches', 18, 30, 55, IMG_LEAFY_HERBS_BOX, 'Cool fragrant mint leaves plucked fresh and sealed for chutneys & biryani.'),
+  makeLeafyVeg('L10', 'Spring Onion', 'Fresh Herbs & Bunches', 22, 36, 66, IMG_LEAFY_HERBS_BOX, 'Crisp chopped green spring onions ready for fried rice, soups, and garnish.'),
+  makeLeafyVeg('L11', 'Bachali Kura', 'Cleaned Greens', 22, 34, 62, IMG_LEAFY_PALAK_BOX, 'Fresh tender Malabar spinach cleaned and packed hygienically.'),
+  makeLeafyVeg('L12', 'Ponnaganti', 'Cleaned Greens', 24, 36, 66, IMG_LEAFY_PALAK_BOX, 'Healthy green ponnaganti leaves cleaned and packed fresh daily.'),
+];
+
 export const SEED_PRODUCTS: Product[] = [
+  ...FRESH_VEGGIE_PRODUCTS,
   {
     id: 'p-1',
     title: 'Organic Baby Spinach & Harvest Box',

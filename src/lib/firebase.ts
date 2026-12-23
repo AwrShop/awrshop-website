@@ -143,20 +143,22 @@ const safeId = (val: string): string =>
   val.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || 'item-' + Date.now();
 
 function sanitizeSettingsPayload(s: SiteSettings) {
+  const cleanPhone = String(s.whatsappNumber || s.dialerNumber || '9059085972').replace(/\D/g, '') || '9059085972';
+  const cleanDialer = String(s.dialerNumber || cleanPhone).replace(/\D/g, '') || cleanPhone;
   return {
     id: SITE_SETTINGS_DOC_ID,
     brandName: clampStr(s.brandName.trim() || 'AwrShop', 80),
     tagline: clampStr(s.tagline, 240),
     logo: clampStr(s.logo, 80000),
-    whatsappNumber: clampStr(s.whatsappNumber || '9059085972', 24),
-    dialerNumber: clampStr(s.dialerNumber || '9059085972', 24),
+    whatsappNumber: clampStr(cleanPhone, 24),
+    dialerNumber: clampStr(cleanDialer, 24),
     deliveryCharge: Math.max(0, Math.min(100000, Number(s.deliveryCharge || 0))),
     upiOwnerName: clampStr(s.upiOwnerName, 100),
     upiId: clampStr(s.upiId, 100),
     upiQrImage: clampStr(s.upiQrImage, 120000),
     footerText: clampStr(s.footerText, 240),
     socials: {
-      dialer: clampStr(s.socials?.dialer || 'tel:9059085972', 80),
+      dialer: clampStr(s.socials?.dialer || `tel:${cleanDialer}`, 80),
       facebook: clampStr(s.socials?.facebook || 'https://facebook.com', 300),
       instagram: clampStr(s.socials?.instagram || 'https://instagram.com', 300),
       youtube: clampStr(s.socials?.youtube || 'https://youtube.com', 300),

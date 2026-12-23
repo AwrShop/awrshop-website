@@ -22,13 +22,33 @@ import {
   getProductShareUrl,
 } from '../lib/shareCard';
 
+export interface ProductVariantChoice {
+  label: string;
+  price: number;
+}
+
+function parsePackVariants(product: Product): ProductVariantChoice[] {
+  const desc = product.description || '';
+  const match = desc.match(/Today's price:\s*([^\n]+)/i);
+  if (!match) return [];
+  const parts = match[1].split('•').map((s) => s.trim());
+  const parsed: ProductVariantChoice[] = [];
+  for (const part of parts) {
+    const m = part.match(/^([A-Za-z0-9]+)\s*₹\s*(\d+(?:\.\d+)?)$/);
+    if (m) {
+      parsed.push({ label: m[1], price: Number(m[2]) });
+    }
+  }
+  return parsed;
+}
+
 interface ProductModalProps {
   product: Product | null;
   category?: Category;
   brandName: string;
   onClose: () => void;
-  onAddToCart: (product: Product) => void;
-  onBuyNow: (product: Product) => void;
+  onAddToCart: (product: Product, variant?: ProductVariantChoice) => void;
+  onBuyNow: (product: Product, variant?: ProductVariantChoice) => void;
   onToast: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -45,14 +65,34 @@ export function ProductModal({
   const [shareOpen, setShareOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [busyCard, setBusyCard] = useState(false);
+  const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
 
   useEffect(() => {
     setActiveImage(0);
     setShareOpen(false);
     setCopiedLink(false);
+    setSelectedVariantIdx(0);
   }, [product?.id]);
 
   if (!product) return null;
+
+  const variants = parsePackVariants(product);
+  const activeVariant = variants.length ? variants[selectedVariantIdx] || variants[0] : undefined;
+  const displayPrice = activeVariant ? activeVariant.price : product.price;
+  const displayOriginalPrice =
+    activeVariant && product.price > 0
+      ? Math.round((product.originalPrice / product.price) * activeVariant.price)
+      : product.originalPrice;
+
+  const shareProductObj: Product = activeVariant
+    ? {
+        ...product,
+        title: `${product.title} — ${activeVariant.label}`,
+        price: activeVariant.price,
+        originalPrice: displayOriginalPrice,
+        quantity: activeVariant.label,
+      }
+    : product;
 
   const images = [
     product.image,
@@ -61,14 +101,14 @@ export function ProductModal({
 
   const mainImage = images[activeImage] || product.image;
   const discount =
-    product.originalPrice > product.price
+    displayOriginalPrice > displayPrice
       ? Math.round(
-          ((product.originalPrice - product.price) / product.originalPrice) * 100
+          ((displayOriginalPrice - displayPrice) / displayOriginalPrice) * 100
         )
       : 0;
 
   const shareUrl = getProductShareUrl(product.id);
-  const shareText = getProductShareText(product, brandName, shareUrl);
+  const shareText = getProductShareText(shareProductObj, brandName, shareUrl);
 
   const handleCopyText = async (text: string, msg: string) => {
     try {
@@ -93,7 +133,7 @@ export function ProductModal({
     }
     setBusyCard(true);
     try {
-      const blob = await generateProductShareCardBlob(product, brandName, shareUrl);
+      const blob = await generateProductShareCardBlob(shareProductObj, brandName, shareUrl);
       const file = blob
         ? new File([blob], 'product-share.png', { type: 'image/png' })
         : null;
@@ -104,13 +144,13 @@ export function ProductModal({
         navigator.canShare({ files: [file] })
       ) {
         await navigator.share({
-          title: `${product.title} — ${formatCurrency(product.price)}`,
+          title: `${shareProductObj.title} — ${formatCurrency(shareProductObj.price)}`,
           text: shareText,
           files: [file],
         });
       } else {
         await navigator.share({
-          title: `${product.title} — ${formatCurrency(product.price)}`,
+          title: `${shareProductObj.title} — ${formatCurrency(shareProductObj.price)}`,
           text: shareText,
           url: shareUrl,
         });
@@ -128,7 +168,7 @@ export function ProductModal({
   const handleDownloadCard = async () => {
     setBusyCard(true);
     try {
-      const ok = await downloadProductShareCard(product, brandName, shareUrl);
+      const ok = await downloadProductShareCard(shareProductObj, brandName, shareUrl);
       if (ok) {
         onToast('Share card image saved', 'success');
       } else {
@@ -146,7 +186,7 @@ export function ProductModal({
         shareText,
         'Caption & link copied — attach saved image on Instagram'
       );
-      await downloadProductShareCard(product, brandName, shareUrl);
+      await downloadProductShareCard(shareProductObj, brandName, shareUrl);
     } finally {
       setBusyCard(false);
     }
@@ -154,18 +194,18 @@ export function ProductModal({
 
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
   const emailUrl = `mailto:?subject=${encodeURIComponent(
-    `${product.title} — ${formatCurrency(product.price)} | ${brandName}`
+    `${shareProductObj.title} — ${formatCurrency(shareProductObj.price)} | ${brandName}`
   )}&body=${encodeURIComponent(shareText)}`;
   const facebookUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
     shareUrl
-  )}&quote=${encodeURIComponent(`${product.title} — ${formatCurrency(product.price)}`)}`;
+  )}&quote=${encodeURIComponent(`${shareProductObj.title} — ${formatCurrency(shareProductObj.price)}`)}`;
   const telegramUrl = `https://t.me/share/url?url=${encodeURIComponent(
     shareUrl
   )}&text=${encodeURIComponent(
-    `${product.title}\nPrice: ${formatCurrency(product.price)}`
+    `${shareProductObj.title}\nPrice: ${formatCurrency(shareProductObj.price)}`
   )}`;
   const twitterUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(
-    `${product.title} — ${formatCurrency(product.price)} at ${brandName}`
+    `${shareProductObj.title} — ${formatCurrency(shareProductObj.price)} at ${brandName}`
   )}&url=${encodeURIComponent(shareUrl)}`;
 
   return (
@@ -181,20 +221,21 @@ export function ProductModal({
       />
 
       <div className="relative w-full h-full sm:h-auto sm:max-h-[92vh] sm:max-w-4xl bg-surface sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col md:flex-row fade-in">
-        {/* Top-Right Controls: Small Share Icon + Close Button */}
+        {/* Top-Right Controls: Small Share Icon beside Close Button */}
         <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
           <button
             type="button"
             onClick={() => setShareOpen((prev) => !prev)}
             aria-label="Share product"
             title="Share product"
-            className={`w-9 h-9 rounded-full flex items-center justify-center shadow-md border transition cursor-pointer ${
+            className={`h-9 px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold shadow-md border transition cursor-pointer ${
               shareOpen
                 ? 'bg-tealDeep text-white border-tealDeep'
                 : 'bg-white/95 text-tealDeep border-amber-900/10 hover:bg-tealDeep hover:text-white'
             }`}
           >
-            <Share2 className="w-4 h-4" />
+            <Share2 className="w-3.5 h-3.5" />
+            <span>Share</span>
           </button>
           <button
             type="button"
@@ -206,8 +247,8 @@ export function ProductModal({
           </button>
         </div>
 
-        {/* Left: Product Gallery */}
-        <div className="md:w-1/2 bg-canvas flex flex-col justify-center p-4 sm:p-6 shrink-0">
+        {/* Left: Product Gallery (hidden on mobile while share panel is open so card sits front & center) */}
+        <div className={`${shareOpen ? 'hidden md:flex' : 'flex'} md:w-1/2 bg-canvas flex-col justify-center p-4 sm:p-6 shrink-0`}>
           <div className="aspect-square sm:aspect-[4/3] md:aspect-square w-full rounded-2xl overflow-hidden bg-white shadow-card flex items-center justify-center">
             <img
               src={mainImage}
@@ -244,7 +285,7 @@ export function ProductModal({
         {/* Right: Contiguous Purchase Module + Expandable Share Sheet */}
         <div className="flex-1 overflow-y-auto p-5 sm:p-7 flex flex-col justify-between gap-5">
           {shareOpen ? (
-            <div className="space-y-4 pt-6 md:pt-8 fade-in">
+            <div className="space-y-4 pt-10 md:pt-8 fade-in">
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-xl font-bold text-tealDeep">
                   Share Product
@@ -258,25 +299,25 @@ export function ProductModal({
                 </button>
               </div>
 
-              {/* Exact requested share card preview: Thumbnail LEFT | Name, Price, Link RIGHT */}
+              {/* Exact requested share card preview: Image LEFT | Name, Price below name, Link below price */}
               <div className="bg-canvas rounded-2xl p-3.5 border border-amber-900/10 flex items-center gap-3.5">
                 <img
                   src={product.image}
-                  alt={product.title}
+                  alt={shareProductObj.title}
                   referrerPolicy="no-referrer"
                   className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl object-cover bg-white shrink-0 shadow-sm"
                 />
                 <div className="min-w-0 flex-1 space-y-1">
                   <h4 className="font-display font-bold text-base sm:text-lg text-ink leading-snug line-clamp-2">
-                    {product.title}
+                    {shareProductObj.title}
                   </h4>
                   <div className="flex items-baseline gap-2 tabular-nums">
                     <span className="text-lg font-extrabold text-tealDeep">
-                      {formatCurrency(product.price)}
+                      {formatCurrency(shareProductObj.price)}
                     </span>
-                    {product.originalPrice > product.price && (
+                    {shareProductObj.originalPrice > shareProductObj.price && (
                       <span className="text-xs text-muted line-through">
-                        {formatCurrency(product.originalPrice)}
+                        {formatCurrency(shareProductObj.originalPrice)}
                       </span>
                     )}
                   </div>
@@ -396,11 +437,11 @@ export function ProductModal({
                       <span>{product.subcategory}</span>
                     </>
                   )}
-                  {product.quantity && (
+                  {(activeVariant?.label || product.quantity) && (
                     <>
                       <span aria-hidden="true">·</span>
                       <span className="text-sage font-semibold">
-                        {product.quantity}
+                        {activeVariant ? activeVariant.label : product.quantity}
                       </span>
                     </>
                   )}
@@ -412,12 +453,12 @@ export function ProductModal({
 
                 <div className="flex items-baseline gap-3 tabular-nums pt-1">
                   <span className="text-3xl font-bold text-tealDeep">
-                    {formatCurrency(product.price)}
+                    {formatCurrency(displayPrice)}
                   </span>
-                  {product.originalPrice > product.price && (
+                  {displayOriginalPrice > displayPrice && (
                     <>
                       <span className="text-base text-muted line-through">
-                        {formatCurrency(product.originalPrice)}
+                        {formatCurrency(displayOriginalPrice)}
                       </span>
                       <span className="text-xs font-bold text-terracotta">
                         {discount}% off
@@ -426,7 +467,32 @@ export function ProductModal({
                   )}
                 </div>
 
-                <p className="text-sm sm:text-[15px] text-ink/80 leading-relaxed pt-2 border-t border-amber-900/10">
+                {/* Pack Size Selector for cut vegetables & leafy greens */}
+                {variants.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <p className="text-xs font-bold text-tealDeep">
+                      Select Pack Size
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {variants.map((v, idx) => (
+                        <button
+                          key={v.label}
+                          type="button"
+                          onClick={() => setSelectedVariantIdx(idx)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer tabular-nums ${
+                            idx === selectedVariantIdx
+                              ? 'bg-tealDeep text-white border-tealDeep shadow-sm'
+                              : 'bg-canvas text-ink border-amber-900/15 hover:border-tealDeep'
+                          }`}
+                        >
+                          {v.label} · {formatCurrency(v.price)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <p className="text-sm sm:text-[15px] text-ink/80 leading-relaxed whitespace-pre-line pt-2 border-t border-amber-900/10">
                   {product.description || 'Quality assured product from AwrShop.'}
                 </p>
 
@@ -443,7 +509,7 @@ export function ProductModal({
                   <button
                     type="button"
                     onClick={() => {
-                      onAddToCart(product);
+                      onAddToCart(product, activeVariant);
                       onClose();
                     }}
                     className="py-3 px-4 rounded-xl btn-primary text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
@@ -453,7 +519,7 @@ export function ProductModal({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onBuyNow(product)}
+                    onClick={() => onBuyNow(product, activeVariant)}
                     className="py-3 px-4 rounded-xl btn-accent text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Zap className="w-4 h-4" />

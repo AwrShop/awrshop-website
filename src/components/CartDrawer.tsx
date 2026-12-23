@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import type { AuthUser, CartItem, Order, SiteSettings } from '../types';
 import { formatCurrency } from '../lib/crypto';
-import { DEFAULT_UPI_QR_SVG } from '../lib/seedData';
+import { DEFAULT_UPI_ID, DEFAULT_UPI_QR_IMAGE, DEFAULT_UPI_QR_SVG } from '../lib/seedData';
 
 interface CartDrawerProps {
   open: boolean;
@@ -21,6 +21,12 @@ interface CartDrawerProps {
   onUpdateQty: (productId: string, delta: number) => void;
   onPlaceOrder: (order: Omit<Order, 'id' | 'createdAt' | 'status'>) => Promise<void>;
   onToast: (message: string, type?: 'success' | 'error' | 'info') => void;
+}
+
+export function formatWhatsAppPhone(raw: string | undefined): string {
+  const digits = String(raw || '9059085972').replace(/\D/g, '');
+  if (!digits) return '919059085972';
+  return digits.length === 10 ? `91${digits}` : digits;
 }
 
 export function CartDrawer({
@@ -50,8 +56,12 @@ export function CartDrawer({
   const delivery = items.length ? Number(settings.deliveryCharge || 0) : 0;
   const total = subtotal + delivery;
 
-  const upiIdRaw = (settings.upiId || 'awrshop@upi').trim();
+  const upiIdRaw = (settings.upiId || DEFAULT_UPI_ID).trim();
   const isPlaceholderUpi = upiIdRaw.toLowerCase() === 'awrshop@upi';
+  const qrImageSrc =
+    !settings.upiQrImage || settings.upiQrImage === DEFAULT_UPI_QR_SVG
+      ? DEFAULT_UPI_QR_IMAGE
+      : settings.upiQrImage;
   const upiHref = `upi://pay?pa=${encodeURIComponent(upiIdRaw)}&pn=${encodeURIComponent(
     settings.upiOwnerName || settings.brandName
   )}&am=${total.toFixed(2)}&cu=INR&tn=${encodeURIComponent(
@@ -59,25 +69,41 @@ export function CartDrawer({
   )}`;
 
   const handleWhatsAppOrder = () => {
-    const orderId = 'WA' + Date.now().toString().slice(-6);
+    const orderId = 'FC' + Date.now().toString().slice(-6);
+    const divider = '━━━━━━━━━━━━━━━━';
+    const itemBlocks = items.map(
+      (i, idx) =>
+        `${idx + 1}. *${i.title}*\nQty: ${i.qty} × ${formatCurrency(i.price)} • *${formatCurrency(i.price * i.qty)}*`
+    );
     const lines = [
-      `*NEW ORDER — ${settings.brandName}*`,
-      `Order ID: #${orderId}`,
-      '--------------------------',
-      ...items.map(
-        (i) => `• ${i.title} x${i.qty} = ${formatCurrency(i.price * i.qty)}`
+      `🛒 *${settings.brandName} — New Order*`,
+      `🧾 *Order No:* #${orderId}`,
+      divider,
+      `📦 *ITEMS (${items.length})*`,
+      '',
+      ...itemBlocks.flatMap((block, idx) =>
+        idx < itemBlocks.length - 1 ? [block, ''] : [block]
       ),
-      '--------------------------',
-      `Subtotal: ${formatCurrency(subtotal)}`,
-      `Delivery Charges: ${formatCurrency(delivery)}`,
-      `*Main Total: ${formatCurrency(total)}*`,
-      '--------------------------',
-      currentUser
-        ? `Customer: ${currentUser.name} (${currentUser.mobile})`
-        : 'Customer: Guest',
+      '',
+      divider,
+      `Subtotal     : ${formatCurrency(subtotal)}`,
+      `Delivery Fee : ${formatCurrency(delivery)}`,
+      divider,
+      `💰 *GRAND TOTAL : ${formatCurrency(total)}*`,
+      divider,
     ];
-    const phone = settings.whatsappNumber || '9059085972';
-    const url = `https://wa.me/91${phone}?text=${encodeURIComponent(lines.join('\n'))}`;
+    const custName = (name.trim() || currentUser?.name || '').trim();
+    const custMobile = (mobile.trim() || currentUser?.mobile || '').trim();
+    if (custName || custMobile || address.trim()) {
+      if (custName) lines.push(`👤 *Name:* ${custName}`);
+      if (custMobile) lines.push(`📞 *Mobile:* ${custMobile}`);
+      if (address.trim()) lines.push(`📍 *Address:* ${address.trim()}`);
+      if (payMethod === 'UPI') {
+        lines.push(`💳 *Payment:* UPI${utr.trim() ? ` (${utr.trim()})` : ''}`);
+      }
+    }
+    const waPhone = formatWhatsAppPhone(settings.whatsappNumber);
+    const url = `https://wa.me/${waPhone}?text=${encodeURIComponent(lines.join('\n'))}`;
     const link = document.createElement('a');
     link.href = url;
     link.target = '_blank';
@@ -267,9 +293,9 @@ export function CartDrawer({
                 {payMethod === 'UPI' && (
                   <div className="pt-3 text-center space-y-2 border-t border-amber-900/10">
                     <img
-                      src={settings.upiQrImage || DEFAULT_UPI_QR_SVG}
+                      src={qrImageSrc}
                       alt="UPI QR Code"
-                      className="w-36 h-36 mx-auto rounded-xl object-contain bg-white border p-1.5 shadow-sm"
+                      className="w-40 h-40 mx-auto rounded-xl object-contain bg-white border p-1.5 shadow-sm"
                     />
                     <p className="text-xs font-bold text-tealDeep">
                       {settings.upiOwnerName || settings.brandName}
@@ -363,16 +389,27 @@ export function CartDrawer({
                 </button>
               </div>
             ) : (
-              <button
-                type="submit"
-                form="awrshop-checkout-form"
-                disabled={submitting}
-                className="w-full py-3 rounded-xl btn-accent text-white text-sm font-bold shadow cursor-pointer disabled:opacity-60"
-              >
-                {submitting
-                  ? 'Placing Order...'
-                  : `Place Order · ${formatCurrency(total)}`}
-              </button>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={handleWhatsAppOrder}
+                  className="py-3 rounded-xl btn-whatsapp text-white text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                  title="Send formatted order on WhatsApp"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  WhatsApp
+                </button>
+                <button
+                  type="submit"
+                  form="awrshop-checkout-form"
+                  disabled={submitting}
+                  className="col-span-2 py-3 rounded-xl btn-accent text-white text-sm font-bold shadow cursor-pointer disabled:opacity-60"
+                >
+                  {submitting
+                    ? 'Placing Order...'
+                    : `Place Order · ${formatCurrency(total)}`}
+                </button>
+              </div>
             )}
           </div>
         )}
