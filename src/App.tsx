@@ -1,0 +1,1243 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Facebook,
+  Instagram,
+  MessageCircle,
+  PenLine,
+  Phone,
+  Plus,
+  Search,
+  Star,
+  Youtube,
+} from 'lucide-react';
+import type {
+  ActiveView,
+  AdBanner,
+  AuthUser,
+  CartItem,
+  Category,
+  HeroSlide,
+  InfoPageKey,
+  Order,
+  Product,
+  Review,
+  SiteSettings,
+  UserRecord,
+} from './types';
+import {
+  formatCurrency,
+  getEffectiveAdminHash,
+  hashPasswordWithSalt,
+  verifyPassword,
+} from './lib/crypto';
+import {
+  idbClear,
+  idbDelete,
+  idbGet,
+  idbGetAll,
+  idbPut,
+  idbReplaceAll,
+  openDB,
+} from './lib/db';
+import { fetchPublicGitHubSnapshot } from './lib/githubDb';
+import {
+  DEFAULT_LOGO_SVG,
+  SEED_AD_BANNERS,
+  SEED_CATEGORIES,
+  SEED_HERO_SLIDES,
+  SEED_PRODUCTS,
+  SEED_REVIEWS,
+  SEED_SETTINGS,
+} from './lib/seedData';
+import { Header } from './components/Header';
+import { MobileBottomNav } from './components/MobileBottomNav';
+import { ProductModal } from './components/ProductModal';
+import { CartDrawer } from './components/CartDrawer';
+import { AuthModal } from './components/AuthModal';
+import { InfoModal } from './components/InfoModal';
+import { AdminDashboard } from './components/AdminDashboard';
+
+interface ToastItem {
+  id: number;
+  message: string;
+  type: 'success' | 'error' | 'info';
+}
+
+export default function App() {
+  const [settings, setSettings] = useState<SiteSettings>(SEED_SETTINGS);
+  const [heroSlides, setHeroSlides] = useState<HeroSlide[]>(SEED_HERO_SLIDES);
+  const [adBanners, setAdBanners] = useState<AdBanner[]>(SEED_AD_BANNERS);
+  const [categories, setCategories] = useState<Category[]>(SEED_CATEGORIES);
+  const [products, setProducts] = useState<Product[]>(SEED_PRODUCTS);
+  const [allReviews, setAllReviews] = useState<Review[]>(SEED_REVIEWS);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [cart, setCart] = useState<CartItem[]>([]);
+
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  const [activeView, setActiveView] = useState<ActiveView>('home');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
+    null
+  );
+  const [searchQuery, setSearchQuery] = useState('');
+  const [heroIndex, setHeroIndex] = useState(0);
+
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [infoPageKey, setInfoPageKey] = useState<InfoPageKey | null>(null);
+
+  const [reviewFormOpen, setReviewFormOpen] = useState(false);
+  const [revRating, setRevRating] = useState(5);
+  const [revComment, setRevComment] = useState('');
+
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [visitorCounts, setVisitorCounts] = useState({ today: 0, total: 0 });
+
+  const reviewsRef = useRef<HTMLDivElement | null>(null);
+  const categoriesRef = useRef<HTMLElement | null>(null);
+
+  const showToast = useCallback(
+    (message: string, type: 'success' | 'error' | 'info' = 'success') => {
+      const id = Date.now() + Math.floor(Math.random() * 1000);
+      setToasts((prev) => [...prev, { id, message, type }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 2800);
+    },
+    []
+  );
+
+  const reloadState = useCallback(async () => {
+    try {
+      const rawSettings =
+        (await idbGet<SiteSettings>('settings', 'site_settings')) ||
+        SEED_SETTINGS;
+      const mergedSettings: SiteSettings = {
+        ...SEED_SETTINGS,
+        ...rawSettings,
+        whatsappNumber: '9059085972',
+        dialerNumber: '9059085972',
+        socials: {
+          ...SEED_SETTINGS.socials,
+          ...(rawSettings.socials || {}),
+          dialer: 'tel:9059085972',
+        },
+        pages: {
+          about: {
+            ...SEED_SETTINGS.pages.about,
+            ...(rawSettings.pages?.about || {}),
+          },
+          terms: {
+            ...SEED_SETTINGS.pages.terms,
+            ...(rawSettings.pages?.terms || {}),
+          },
+          contact: {
+            ...SEED_SETTINGS.pages.contact,
+            ...(rawSettings.pages?.contact || {}),
+          },
+        },
+      };
+      setSettings(mergedSettings);
+
+      const h = (await idbGetAll<HeroSlide>('heroSlides')).sort(
+        (a, b) => (a.order ?? 999) - (b.order ?? 999)
+      );
+      const a = (await idbGetAll<AdBanner>('adBanners')).sort(
+        (x, y) => (x.order ?? 999) - (y.order ?? 999)
+      );
+      const c = (await idbGetAll<Category>('categories')).sort(
+        (x, y) => (x.order ?? 999) - (y.order ?? 999)
+      );
+      const p = await idbGetAll<Product>('products');
+      const r = (await idbGetAll<Review>('reviews')).sort(
+        (x, y) => new Date(y.date).getTime() - new Date(x.date).getTime()
+      );
+      const o = (await idbGetAll<Order>('orders')).sort(
+        (x, y) =>
+          new Date(y.createdAt).getTime() - new Date(x.createdAt).getTime()
+      );
+      const rawCart = await idbGetAll<CartItem>('cart');
+
+      setHeroSlides(h);
+      setAdBanners(a);
+      setCategories(c);
+      setProducts(p);
+      setAllReviews(r);
+      setOrders(o);
+      setCart(rawCart);
+      return { settings: mergedSettings, products: p };
+    } catch {
+      return { settings: SEED_SETTINGS, products: SEED_PRODUCTS };
+    }
+  }, []);
+
+  // Boot app: seed IndexedDB if empty, check GitHub raw DB if configured, check ?product= deep link
+  useEffect(() => {
+    let mounted = true;
+    const seedIfEmpty = async <T extends { id: string }>(
+      store: Parameters<typeof idbGetAll>[0],
+      items: T[]
+    ) => {
+      const existing = await idbGetAll<T>(store);
+      if (!existing.length) {
+        for (const item of items) {
+          await idbPut(store, item);
+        }
+      }
+    };
+
+    (async () => {
+      try {
+        await openDB();
+        const existingSettings = await idbGet<SiteSettings>(
+          'settings',
+          'site_settings'
+        );
+        if (!existingSettings) {
+          await idbPut('settings', SEED_SETTINGS);
+        }
+        await seedIfEmpty('heroSlides', SEED_HERO_SLIDES);
+        await seedIfEmpty('adBanners', SEED_AD_BANNERS);
+        await seedIfEmpty('categories', SEED_CATEGORIES);
+        await seedIfEmpty('products', SEED_PRODUCTS);
+        await seedIfEmpty('reviews', SEED_REVIEWS);
+
+        const loaded = await reloadState();
+
+        // Auto-sync live catalog from public GitHub raw JSON when configured
+        if (
+          loaded.settings.github?.autoLoadPublic &&
+          loaded.settings.github?.owner &&
+          loaded.settings.github?.repo
+        ) {
+          try {
+            const remote = await fetchPublicGitHubSnapshot(
+              loaded.settings.github
+            );
+            if (remote && mounted) {
+              await idbPut('settings', {
+                ...loaded.settings,
+                ...remote.settings,
+                adminPasswordHash:
+                  remote.settings?.adminPasswordHash ||
+                  loaded.settings.adminPasswordHash,
+                id: 'site_settings',
+              });
+              if (remote.heroSlides?.length)
+                await idbReplaceAll('heroSlides', remote.heroSlides);
+              if (remote.adBanners?.length)
+                await idbReplaceAll('adBanners', remote.adBanners);
+              if (remote.categories?.length)
+                await idbReplaceAll('categories', remote.categories);
+              if (remote.products?.length)
+                await idbReplaceAll('products', remote.products);
+              if (remote.reviews?.length)
+                await idbReplaceAll('reviews', remote.reviews);
+              await reloadState();
+            }
+          } catch {
+            // Stay on local cached IndexedDB catalog offline
+          }
+        }
+
+        // Handle deep link from shared product URL (?product=<id>)
+        const params = new URLSearchParams(window.location.search);
+        const sharedId = params.get('product');
+        if (sharedId && mounted) {
+          const allProds = await idbGetAll<Product>('products');
+          const match = allProds.find((item) => item.id === sharedId);
+          if (match) setSelectedProduct(match);
+        }
+      } catch {
+        // Fallback stays on seeded React state
+      }
+
+      // Restore sessions
+      try {
+        const savedUser = localStorage.getItem('awrshop_user');
+        if (savedUser && mounted) setCurrentUser(JSON.parse(savedUser));
+        if (localStorage.getItem('awrshop_admin') === 'true' && mounted) {
+          setIsAdmin(true);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
+      // Visitor count
+      try {
+        const todayKey = new Date().toISOString().split('T')[0];
+        const stats = JSON.parse(
+          localStorage.getItem('awrshop_visitor_stats') ||
+            '{"total":0,"byDate":{}}'
+        ) as { total: number; byDate: Record<string, number> };
+        if (!sessionStorage.getItem('awrshop_visit_counted')) {
+          stats.total = Number(stats.total || 0) + 1;
+          stats.byDate[todayKey] = Number(stats.byDate[todayKey] || 0) + 1;
+          localStorage.setItem('awrshop_visitor_stats', JSON.stringify(stats));
+          sessionStorage.setItem('awrshop_visit_counted', '1');
+        }
+        if (mounted) {
+          setVisitorCounts({
+            today: Number(stats.byDate[todayKey] || 0),
+            total: Number(stats.total || 0),
+          });
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    })();
+
+    return () => {
+      mounted = false;
+    };
+  }, [reloadState]);
+
+  // Hero autoplay
+  useEffect(() => {
+    if (heroSlides.length <= 1) return;
+    const timer = setInterval(() => {
+      setHeroIndex((idx) => (idx + 1) % heroSlides.length);
+    }, 4800);
+    return () => clearInterval(timer);
+  }, [heroSlides.length]);
+
+  const approvedReviews = useMemo(
+    () =>
+      allReviews
+        .filter((r) => (r.status || 'approved') === 'approved')
+        .slice(0, 10),
+    [allReviews]
+  );
+
+  const categoryMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories]
+  );
+
+  const cartCount = useMemo(
+    () => cart.reduce((sum, i) => sum + Number(i.qty || 0), 0),
+    [cart]
+  );
+
+  const userLabel = isAdmin
+    ? 'Admin'
+    : currentUser
+    ? currentUser.name.split(' ')[0]
+    : 'User';
+
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return products.filter((p) => {
+      if (!q) return true;
+      const catName = categoryMap.get(p.categoryId)?.name || '';
+      return (
+        p.title.toLowerCase().includes(q) ||
+        (p.subcategory || '').toLowerCase().includes(q) ||
+        catName.toLowerCase().includes(q)
+      );
+    });
+  }, [products, searchQuery, categoryMap]);
+
+  const handleNavigate = (view: ActiveView) => {
+    setSelectedCategoryId(null);
+    if (view === 'category') {
+      setActiveView('home');
+      setTimeout(() => {
+        categoriesRef.current?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        });
+      }, 60);
+      return;
+    }
+    setActiveView(view);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openCategory = (catId: string) => {
+    setSelectedCategoryId(catId);
+    setActiveView('category');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const addToCart = async (product: Product) => {
+    const key = String(product.id);
+    const existing = await idbGet<CartItem>('cart', key);
+    if (existing) {
+      await idbPut('cart', { ...existing, qty: Number(existing.qty || 0) + 1 });
+    } else {
+      await idbPut('cart', {
+        id: key,
+        productId: key,
+        title: product.title,
+        price: Number(product.price),
+        image: product.image,
+        qty: 1,
+      });
+    }
+    setCart(await idbGetAll<CartItem>('cart'));
+    showToast(`Added "${product.title}" to cart`, 'success');
+  };
+
+  const updateCartQty = async (productId: string, delta: number) => {
+    const key = String(productId);
+    const item = await idbGet<CartItem>('cart', key);
+    if (!item) return;
+    const nextQty = Number(item.qty || 0) + delta;
+    if (nextQty <= 0) {
+      await idbDelete('cart', key);
+    } else {
+      await idbPut('cart', { ...item, qty: nextQty });
+    }
+    setCart(await idbGetAll<CartItem>('cart'));
+  };
+
+  const placeOrder = async (
+    payload: Omit<Order, 'id' | 'createdAt' | 'status'>
+  ) => {
+    const order: Order = {
+      id: 'ORD' + Date.now().toString().slice(-6),
+      ...payload,
+      status: 'Pending',
+      createdAt: new Date().toISOString(),
+    };
+    await idbPut('orders', order);
+    await idbClear('cart');
+    setCart([]);
+    setOrders(
+      (await idbGetAll<Order>('orders')).sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      )
+    );
+    setCartOpen(false);
+    setActiveView('orders');
+    showToast(`Order #${order.id} placed successfully`, 'success');
+  };
+
+  const handleUserRegister = async (
+    name: string,
+    mobile: string,
+    password: string
+  ) => {
+    const existing = await idbGet<UserRecord>('users', mobile.trim());
+    if (existing) {
+      showToast('Mobile number already registered', 'error');
+      return;
+    }
+    const passwordHash = await hashPasswordWithSalt(password);
+    await idbPut('users', {
+      id: mobile.trim(),
+      name: name.trim(),
+      mobile: mobile.trim(),
+      passwordHash,
+    });
+    const user = { name: name.trim(), mobile: mobile.trim() };
+    setCurrentUser(user);
+    localStorage.setItem('awrshop_user', JSON.stringify(user));
+    setAuthOpen(false);
+    showToast('Account created & signed in', 'success');
+  };
+
+  const handleUserLogin = async (mobile: string, password: string) => {
+    const user = await idbGet<UserRecord>('users', mobile.trim());
+    if (!user) {
+      showToast('Account not found', 'error');
+      return;
+    }
+    const valid = await verifyPassword(password, user.passwordHash);
+    if (!valid) {
+      showToast('Incorrect password', 'error');
+      return;
+    }
+    const authUser = { name: user.name, mobile: user.mobile };
+    setCurrentUser(authUser);
+    localStorage.setItem('awrshop_user', JSON.stringify(authUser));
+    setAuthOpen(false);
+    showToast(`Welcome back, ${user.name}`, 'success');
+  };
+
+  const handleUserLogout = () => {
+    setCurrentUser(null);
+    localStorage.removeItem('awrshop_user');
+    showToast('Signed out', 'info');
+  };
+
+  const handleAdminSetup = async (password: string) => {
+    const saltedHash = await hashPasswordWithSalt(password);
+    const updated: SiteSettings = {
+      ...settings,
+      adminPasswordHash: saltedHash,
+    };
+    await idbPut('settings', updated);
+    setSettings(updated);
+    setIsAdmin(true);
+    localStorage.setItem('awrshop_admin', 'true');
+    setAuthOpen(false);
+    setAdminOpen(true);
+    showToast('Admin password saved and dashboard unlocked', 'success');
+  };
+
+  const handleAdminLogin = async (password: string) => {
+    const effectiveHash = getEffectiveAdminHash(settings.adminPasswordHash);
+    const valid = await verifyPassword(password, effectiveHash);
+    if (valid) {
+      setIsAdmin(true);
+      localStorage.setItem('awrshop_admin', 'true');
+      setAuthOpen(false);
+      setAdminOpen(true);
+      showToast('Admin dashboard unlocked', 'success');
+    } else {
+      showToast('Invalid admin password', 'error');
+    }
+  };
+
+  const handleAdminLogout = () => {
+    setIsAdmin(false);
+    localStorage.removeItem('awrshop_admin');
+    setAdminOpen(false);
+    showToast('Admin logged out', 'info');
+  };
+
+  const submitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser) {
+      showToast('Please login to write a review', 'info');
+      setAuthOpen(true);
+      return;
+    }
+    if (!revComment.trim()) return;
+    await idbPut('reviews', {
+      id: 'rev-' + Date.now(),
+      name: currentUser.name,
+      rating: revRating,
+      comment: revComment.trim(),
+      reply: '',
+      status: 'pending',
+      date: new Date().toISOString().split('T')[0],
+    });
+    setRevComment('');
+    setReviewFormOpen(false);
+    await reloadState();
+    showToast('Review submitted for approval', 'info');
+  };
+
+  const openProduct = (product: Product) => {
+    setSelectedProduct(product);
+    const url = new URL(window.location.href);
+    url.searchParams.set('product', product.id);
+    window.history.replaceState({}, '', url.toString());
+  };
+
+  const closeProduct = () => {
+    setSelectedProduct(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('product');
+    window.history.replaceState({}, '', url.toString());
+  };
+
+  const renderProductCard = (p: Product) => {
+    const discount =
+      p.originalPrice > p.price
+        ? Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100)
+        : 0;
+    return (
+      <article
+        key={p.id}
+        className="product-card bg-surface rounded-2xl overflow-hidden shadow-card border border-amber-900/5 flex flex-col shrink-0 w-[160px] sm:w-[205px]"
+      >
+        <div
+          onClick={() => openProduct(p)}
+          className="relative aspect-square overflow-hidden bg-canvas cursor-pointer"
+        >
+          <img
+            src={p.image}
+            alt={p.title}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover transition-transform duration-500 hover:scale-105"
+          />
+          {discount > 0 && (
+            <span className="absolute top-2 left-2 bg-terracotta text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm tabular-nums">
+              {discount}% OFF
+            </span>
+          )}
+        </div>
+        <div className="p-3 flex flex-col flex-1 justify-between gap-2.5 text-center">
+          <div>
+            <h4
+              onClick={() => openProduct(p)}
+              className="font-bold text-xs sm:text-sm text-ink line-clamp-2 cursor-pointer hover:text-tealDeep leading-snug"
+            >
+              {p.title}
+            </h4>
+            {p.quantity && (
+              <p className="text-[11px] font-medium text-sage mt-0.5">
+                {p.quantity}
+              </p>
+            )}
+            <div className="flex items-baseline justify-center gap-1.5 mt-1 tabular-nums">
+              <span className="font-bold text-sm text-tealDeep">
+                {formatCurrency(p.price)}
+              </span>
+              {p.originalPrice > p.price && (
+                <span className="text-[11px] text-muted line-through">
+                  {formatCurrency(p.originalPrice)}
+                </span>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => addToCart(p)}
+            className="w-full py-2 rounded-xl btn-primary text-white text-xs font-semibold flex items-center justify-center gap-1 active:scale-95 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add to Cart
+          </button>
+        </div>
+      </article>
+    );
+  };
+
+  const selectedCategoryObj = selectedCategoryId
+    ? categoryMap.get(selectedCategoryId)
+    : undefined;
+  const categoryProducts = selectedCategoryId
+    ? products.filter((p) => p.categoryId === selectedCategoryId)
+    : [];
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      {/* Toasts */}
+      <div className="fixed top-20 right-4 z-[9999] flex flex-col gap-2 max-w-xs w-full pointer-events-none">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className={`${
+              t.type === 'error'
+                ? 'bg-terracotta'
+                : t.type === 'info'
+                ? 'bg-tealDeep'
+                : 'bg-sage'
+            } text-white px-4 py-2.5 rounded-2xl shadow-lg text-xs font-semibold fade-in`}
+          >
+            {t.message}
+          </div>
+        ))}
+      </div>
+
+      {/* Header (with desktop top menu!) */}
+      <Header
+        brandName={settings.brandName}
+        logo={settings.logo}
+        fallbackLogo={DEFAULT_LOGO_SVG}
+        cartCount={cartCount}
+        activeView={activeView}
+        userLabel={userLabel}
+        onNavigate={handleNavigate}
+        onOpenAuth={() => setAuthOpen(true)}
+        onOpenCart={() => setCartOpen(true)}
+      />
+
+      {/* Main Content */}
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-24 md:pb-12">
+        {activeView === 'home' && (
+          <div className="space-y-10 fade-in">
+            {/* Hero Slider */}
+            {heroSlides.length > 0 && (
+              <section className="space-y-3">
+                <div className="relative rounded-3xl overflow-hidden shadow-painterly bg-canvas">
+                  <div
+                    className="flex transition-transform duration-700 ease-out"
+                    style={{ transform: `translateX(-${heroIndex * 100}%)` }}
+                  >
+                    {heroSlides.map((slide) => (
+                      <button
+                        key={slide.id}
+                        type="button"
+                        onClick={() => {
+                          if (slide.linkUrl) {
+                            const a = document.createElement('a');
+                            a.href = slide.linkUrl;
+                            a.target = '_blank';
+                            a.rel = 'noopener noreferrer';
+                            a.click();
+                          } else if (slide.categoryId) {
+                            openCategory(slide.categoryId);
+                          }
+                        }}
+                        className="min-w-full relative h-[180px] sm:h-[280px] md:h-[340px] text-left cursor-pointer"
+                      >
+                        <img
+                          src={slide.image}
+                          alt={slide.title || 'Featured Banner'}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                        {(slide.title || slide.subtitle) && (
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent flex flex-col justify-end p-5 sm:p-8 text-white">
+                            {slide.title && (
+                              <h1 className="font-display text-2xl sm:text-4xl font-bold max-w-xl leading-tight">
+                                {slide.title}
+                              </h1>
+                            )}
+                            {slide.subtitle && (
+                              <p className="text-xs sm:text-sm text-white/90 mt-1.5 max-w-md line-clamp-2">
+                                {slide.subtitle}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {heroSlides.length > 1 && (
+                  <div className="flex items-center justify-center gap-2">
+                    {heroSlides.map((s, i) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        aria-label={`Slide ${i + 1}`}
+                        onClick={() => setHeroIndex(i)}
+                        className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
+                          i === heroIndex
+                            ? 'bg-tealDeep w-6'
+                            : 'bg-tealDeep/25 w-2'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* Featured Categories */}
+            <section ref={categoriesRef} className="space-y-4 scroll-mt-20">
+              <div className="flex items-end justify-between">
+                <div>
+                  <p className="text-xs font-semibold text-terracotta">
+                    Curated Aisles
+                  </p>
+                  <h2 className="font-display brand-emboss text-2xl sm:text-3xl">
+                    Featured Categories
+                  </h2>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 sm:gap-4">
+                {categories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => openCategory(cat.id)}
+                    className="group flex flex-col items-center gap-2 text-center focus:outline-none cursor-pointer"
+                  >
+                    <div className="w-full aspect-square rounded-2xl overflow-hidden shadow-card border-2 border-white group-hover:border-saffron transition-all bg-white">
+                      <img
+                        src={cat.image}
+                        alt={cat.name}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    </div>
+                    <span className="text-xs sm:text-sm font-bold text-ink group-hover:text-tealDeep leading-tight">
+                      {cat.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {/* Category Product Sliders + Mid Ad Banner */}
+            {categories.map((cat, idx) => {
+              const catItems = products.filter((p) => p.categoryId === cat.id);
+              const adBanner =
+                idx > 0 && idx % 3 === 0 && adBanners.length > 0
+                  ? adBanners[(Math.floor(idx / 3) - 1) % adBanners.length]
+                  : null;
+              if (!catItems.length && !adBanner) return null;
+              return (
+                <div key={cat.id} className="space-y-8">
+                  {adBanner && (
+                    <div className="relative rounded-3xl overflow-hidden shadow-painterly h-[130px] sm:h-[175px]">
+                      <img
+                        src={adBanner.image}
+                        alt={adBanner.title || 'Special collection'}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-r from-black/65 via-black/30 to-transparent flex flex-col justify-center px-6 sm:px-10 text-white">
+                        {adBanner.title && (
+                          <h3 className="font-display text-xl sm:text-2xl font-bold max-w-md">
+                            {adBanner.title}
+                          </h3>
+                        )}
+                        {adBanner.subtitle && (
+                          <p className="text-xs sm:text-sm text-white/90 mt-1 max-w-md">
+                            {adBanner.subtitle}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {catItems.length > 0 && (
+                    <section className="space-y-3">
+                      <div className="flex items-end justify-between">
+                        <h3 className="font-display text-xl sm:text-2xl font-bold text-tealDeep">
+                          {cat.name}
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => openCategory(cat.id)}
+                          className="text-xs font-semibold text-terracotta hover:underline cursor-pointer"
+                        >
+                          See All
+                        </button>
+                      </div>
+                      <div className="flex gap-3.5 sm:gap-5 overflow-x-auto no-scrollbar pb-2">
+                        {catItems.map(renderProductCard)}
+                      </div>
+                    </section>
+                  )}
+                </div>
+              );
+            })}
+
+            {/* Customer Reviews */}
+            <section className="space-y-3 pt-2">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-sage">
+                    Loved by Customers
+                  </p>
+                  <h2 className="font-display brand-emboss text-2xl sm:text-3xl">
+                    Customer Reviews
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!currentUser) {
+                      showToast('Please login to write a review', 'info');
+                      setAuthOpen(true);
+                      return;
+                    }
+                    setReviewFormOpen((v) => !v);
+                  }}
+                  className="px-4 py-2 rounded-xl btn-primary text-white text-xs sm:text-sm font-semibold shrink-0 flex items-center gap-1.5 shadow cursor-pointer"
+                >
+                  <PenLine className="w-3.5 h-3.5" />
+                  Write Review
+                </button>
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  aria-label="Previous review"
+                  onClick={() =>
+                    reviewsRef.current?.scrollBy({
+                      left: -320,
+                      behavior: 'smooth',
+                    })
+                  }
+                  className="w-8 h-8 rounded-full bg-white shadow-sm border border-amber-900/10 text-tealDeep hover:bg-tealDeep hover:text-white flex items-center justify-center transition cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next review"
+                  onClick={() =>
+                    reviewsRef.current?.scrollBy({
+                      left: 320,
+                      behavior: 'smooth',
+                    })
+                  }
+                  className="w-8 h-8 rounded-full bg-white shadow-sm border border-amber-900/10 text-tealDeep hover:bg-tealDeep hover:text-white flex items-center justify-center transition cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              {reviewFormOpen && currentUser && (
+                <form
+                  onSubmit={submitReview}
+                  className="bg-surface rounded-2xl p-4 sm:p-5 border border-amber-900/10 flex flex-col sm:flex-row gap-3 items-stretch sm:items-end fade-in"
+                >
+                  <div className="flex-1 space-y-1.5">
+                    <label className="text-xs font-semibold text-tealDeep">
+                      Posting as {currentUser.name} (pending admin approval)
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <select
+                        value={revRating}
+                        onChange={(e) => setRevRating(Number(e.target.value))}
+                        className="px-3 py-2 rounded-xl bg-white border border-amber-900/15 text-sm"
+                      >
+                        <option value={5}>5 Stars — Loved it</option>
+                        <option value={4}>4 Stars — Very Good</option>
+                        <option value={3}>3 Stars — Good</option>
+                        <option value={2}>2 Stars — Fair</option>
+                        <option value={1}>1 Star — Needs Work</option>
+                      </select>
+                      <input
+                        required
+                        value={revComment}
+                        onChange={(e) => setRevComment(e.target.value)}
+                        placeholder="Write a short comment..."
+                        className="px-3 py-2 rounded-xl bg-white border border-amber-900/15 text-sm"
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 rounded-xl btn-primary text-white text-xs sm:text-sm font-semibold shrink-0 cursor-pointer"
+                  >
+                    Submit Review
+                  </button>
+                </form>
+              )}
+
+              <div
+                ref={reviewsRef}
+                className="flex gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-smooth pb-2"
+              >
+                {approvedReviews.map((r) => (
+                  <div
+                    key={r.id}
+                    className="snap-start shrink-0 w-full md:w-[calc(33.333%-11px)] bg-surface rounded-2xl p-5 shadow-card border border-amber-900/5 flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-0.5 text-saffron">
+                          {Array.from({ length: 5 }, (_, i) => (
+                            <Star
+                              key={i}
+                              className={`w-3.5 h-3.5 ${
+                                i < r.rating ? 'fill-saffron' : ''
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <span className="text-[11px] text-muted">{r.date}</span>
+                      </div>
+                      <p className="text-sm text-ink/85 italic leading-relaxed">
+                        &ldquo;{r.comment}&rdquo;
+                      </p>
+                      {r.reply && (
+                        <div className="bg-canvas rounded-xl p-2.5 text-xs text-tealDeep">
+                          <span className="font-bold">Store Reply:</span>{' '}
+                          {r.reply}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2.5 pt-2 border-t border-amber-900/5">
+                      <div className="w-8 h-8 rounded-full bg-gradient-to-br from-tealDeep to-sage text-white font-bold text-xs flex items-center justify-center">
+                        {r.name.charAt(0).toUpperCase()}
+                      </div>
+                      <span className="text-xs font-bold text-tealDeep">
+                        {r.name}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* Category Detail View */}
+        {activeView === 'category' && selectedCategoryObj && (
+          <div className="space-y-5 fade-in">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => handleNavigate('home')}
+                className="text-xs sm:text-sm font-semibold text-tealDeep flex items-center gap-1 hover:underline cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                Back to Home
+              </button>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-tealDeep">
+                {selectedCategoryObj.name}
+              </h2>
+              <span className="w-16" />
+            </div>
+            {categoryProducts.length === 0 ? (
+              <div className="bg-surface rounded-2xl p-10 text-center text-muted text-sm shadow-card">
+                No products in this category yet.
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 justify-items-center">
+                {categoryProducts.map(renderProductCard)}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Search View */}
+        {activeView === 'search' && (
+          <div className="max-w-2xl mx-auto space-y-4 fade-in">
+            <div className="relative">
+              <Search className="w-4 h-4 text-muted absolute left-4 top-1/2 -translate-y-1/2" />
+              <input
+                autoFocus
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search products, categories..."
+                className="w-full pl-11 pr-4 py-3 rounded-2xl bg-white border border-amber-900/15 shadow-card text-sm focus:outline-none focus:border-tealDeep"
+              />
+            </div>
+            <div className="bg-surface rounded-2xl divide-y divide-amber-900/10 shadow-card border border-amber-900/5 overflow-hidden">
+              {searchResults.length === 0 ? (
+                <div className="p-8 text-center text-muted text-sm">
+                  No matching products found.
+                </div>
+              ) : (
+                searchResults.map((p) => {
+                  const catName =
+                    categoryMap.get(p.categoryId)?.name || 'General';
+                  return (
+                    <div
+                      key={p.id}
+                      onClick={() => openProduct(p)}
+                      className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-amber-50/70 cursor-pointer transition"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={p.image}
+                          alt={p.title}
+                          className="w-12 h-12 rounded-xl object-cover bg-canvas shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-ink truncate">
+                            {p.title}
+                          </p>
+                          <p className="text-xs text-muted truncate">
+                            {catName}
+                            {p.subcategory ? ` · ${p.subcategory}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="text-sm font-bold text-tealDeep tabular-nums">
+                          {formatCurrency(p.price)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            addToCart(p);
+                          }}
+                          className="px-3 py-1.5 rounded-xl btn-primary text-white text-xs font-semibold cursor-pointer"
+                        >
+                          Add
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Orders View */}
+        {activeView === 'orders' && (
+          <div className="max-w-2xl mx-auto space-y-4 fade-in">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-tealDeep">
+              Your Orders
+            </h2>
+            {orders.length === 0 ? (
+              <div className="bg-surface rounded-2xl p-10 text-center text-muted text-sm shadow-card">
+                No orders placed yet.
+              </div>
+            ) : (
+              orders.map((o) => (
+                <div
+                  key={o.id}
+                  className="bg-surface rounded-2xl p-4 shadow-card border border-amber-900/10 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-sm text-tealDeep">
+                      #{o.id}
+                    </span>
+                    <span className="text-xs font-semibold text-terracotta">
+                      {o.status}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted">
+                    {o.createdAt.split('T')[0]} · {o.paymentMethod}
+                  </p>
+                  <p className="text-sm font-bold text-ink tabular-nums">
+                    Total: {formatCurrency(o.total)}
+                  </p>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* Footer */}
+      <footer className="bg-tealDeep text-white/90 pt-5 pb-24 md:pb-6 mt-auto rounded-t-[1.25rem] shadow-painterly">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 text-center space-y-3">
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {(['about', 'terms', 'contact'] as InfoPageKey[]).map((key) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setInfoPageKey(key)}
+                className="px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-[11px] font-semibold text-white whitespace-nowrap transition cursor-pointer"
+              >
+                {settings.pages[key].title}
+              </button>
+            ))}
+          </div>
+
+          <p className="text-xs text-white/85 max-w-md mx-auto leading-snug">
+            {settings.tagline}
+          </p>
+
+          <div className="flex items-center justify-center gap-2.5">
+            <a
+              href="tel:9059085972"
+              aria-label="Call us"
+              className="w-8 h-8 rounded-full bg-white/15 hover:bg-sage text-white flex items-center justify-center transition"
+            >
+              <Phone className="w-3.5 h-3.5" />
+            </a>
+            <a
+              href="https://wa.me/919059085972"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="WhatsApp"
+              className="w-8 h-8 rounded-full bg-white/15 hover:bg-green-500 text-white flex items-center justify-center transition"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+            </a>
+            <a
+              href={settings.socials.facebook}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Facebook"
+              className="w-8 h-8 rounded-full bg-white/15 hover:bg-blue-600 text-white flex items-center justify-center transition"
+            >
+              <Facebook className="w-3.5 h-3.5" />
+            </a>
+            <a
+              href={settings.socials.instagram}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Instagram"
+              className="w-8 h-8 rounded-full bg-white/15 hover:bg-pink-600 text-white flex items-center justify-center transition"
+            >
+              <Instagram className="w-3.5 h-3.5" />
+            </a>
+            <a
+              href={settings.socials.youtube}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="YouTube"
+              className="w-8 h-8 rounded-full bg-white/15 hover:bg-red-600 text-white flex items-center justify-center transition"
+            >
+              <Youtube className="w-3.5 h-3.5" />
+            </a>
+          </div>
+
+          <p className="text-[11px] text-white/65">{settings.footerText}</p>
+        </div>
+      </footer>
+
+      {/* Mobile-only sticky bottom menu */}
+      <MobileBottomNav
+        activeView={activeView}
+        userLabel={userLabel}
+        onNavigate={handleNavigate}
+        onOpenAuth={() => setAuthOpen(true)}
+      />
+
+      {/* Modals & Drawers */}
+      <ProductModal
+        product={selectedProduct}
+        category={
+          selectedProduct
+            ? categoryMap.get(selectedProduct.categoryId)
+            : undefined
+        }
+        brandName={settings.brandName}
+        onClose={closeProduct}
+        onAddToCart={addToCart}
+        onBuyNow={async (prod) => {
+          await addToCart(prod);
+          closeProduct();
+          setCartOpen(true);
+        }}
+        onToast={showToast}
+      />
+
+      <CartDrawer
+        open={cartOpen}
+        items={cart}
+        settings={settings}
+        currentUser={currentUser}
+        onClose={() => setCartOpen(false)}
+        onUpdateQty={updateCartQty}
+        onPlaceOrder={placeOrder}
+        onToast={showToast}
+      />
+
+      <AuthModal
+        open={authOpen}
+        currentUser={currentUser}
+        isAdmin={isAdmin}
+        hasAdminPassword={Boolean(
+          getEffectiveAdminHash(settings.adminPasswordHash)
+        )}
+        onClose={() => setAuthOpen(false)}
+        onUserLogin={handleUserLogin}
+        onUserRegister={handleUserRegister}
+        onUserLogout={handleUserLogout}
+        onAdminLogin={handleAdminLogin}
+        onAdminSetup={handleAdminSetup}
+        onAdminLogout={handleAdminLogout}
+        onOpenAdmin={() => setAdminOpen(true)}
+      />
+
+      <InfoModal
+        page={infoPageKey ? settings.pages[infoPageKey] : null}
+        onClose={() => setInfoPageKey(null)}
+      />
+
+      <AdminDashboard
+        open={adminOpen}
+        settings={settings}
+        heroSlides={heroSlides}
+        adBanners={adBanners}
+        categories={categories}
+        products={products}
+        allReviews={allReviews}
+        orders={orders}
+        visitorsToday={visitorCounts.today}
+        visitorsTotal={visitorCounts.total}
+        onClose={() => setAdminOpen(false)}
+        onLogout={handleAdminLogout}
+        onReload={async () => {
+          await reloadState();
+        }}
+        onShareProduct={(p) => {
+          setAdminOpen(false);
+          openProduct(p);
+        }}
+        onToast={showToast}
+      />
+    </div>
+  );
+}

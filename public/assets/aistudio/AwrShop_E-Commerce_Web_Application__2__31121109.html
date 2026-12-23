@@ -1,0 +1,2337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AwrShop — Artisan Marketplace</title>
+  <!-- Google Fonts: Playfair Display for painterly elegance, Plus Jakarta Sans for crisp readability -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Font Awesome for crisp UI & social icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            serif: ['"Playfair Display"', 'Georgia', 'serif'],
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            canvas: '#FAF6F0',
+            surface: '#FFFDF9',
+            tealDeep: '#0F4C5C',
+            terracotta: '#D95D39',
+            saffron: '#F0A202',
+            sage: '#4F772D',
+            plum: '#5F0F40',
+            ink: '#222629',
+            muted: '#6C757D',
+          },
+          boxShadow: {
+            'painterly': '0 12px 36px -10px rgba(15, 76, 92, 0.14), 0 4px 12px -4px rgba(217, 93, 57, 0.08)',
+            'card': '0 6px 20px -6px rgba(34, 38, 41, 0.08)',
+            'float': '0 16px 40px -12px rgba(15, 76, 92, 0.22)',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Oil Painting Smoothness Aesthetic */
+    html {
+      scroll-behavior: smooth;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      color: #222629;
+      background-color: #FAF6F0;
+      background-image:
+        radial-gradient(at 0% 0%, rgba(240, 162, 2, 0.11) 0px, transparent 50%),
+        radial-gradient(at 100% 15%, rgba(15, 76, 92, 0.09) 0px, transparent 50%),
+        radial-gradient(at 20% 80%, rgba(217, 93, 57, 0.08) 0px, transparent 50%),
+        radial-gradient(at 85% 90%, rgba(79, 119, 45, 0.09) 0px, transparent 50%);
+      background-attachment: fixed;
+      overflow-x: hidden;
+    }
+    .font-display {
+      font-family: 'Playfair Display', Georgia, serif;
+    }
+    /* 3D Embossed / Beveled Brand Heading */
+    .brand-emboss {
+      font-size: 1.75rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: #0F4C5C;
+      text-shadow:
+        0 1px 0 rgba(255, 255, 255, 0.95),
+        0 2px 0 rgba(15, 76, 92, 0.18),
+        0 3px 1px rgba(34, 38, 41, 0.22),
+        0 5px 10px rgba(15, 76, 92, 0.18);
+    }
+    @media (min-width: 640px) {
+      .brand-emboss {
+        font-size: 2.05rem;
+      }
+    }
+    /* Smooth glassmorphic painterly surface */
+    .glass-surface {
+      background: rgba(255, 253, 249, 0.86);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.7);
+    }
+    .hero-gradient {
+      background: linear-gradient(135deg, #0F4C5C 0%, #2C6E7E 40%, #D95D39 100%);
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #0F4C5C 0%, #196B7F 100%);
+      transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .btn-primary:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 10px 24px -8px rgba(15, 76, 92, 0.45);
+    }
+    .btn-accent {
+      background: linear-gradient(135deg, #D95D39 0%, #F08A4B 100%);
+      transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .btn-accent:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 10px 24px -8px rgba(217, 93, 57, 0.45);
+    }
+    .btn-whatsapp {
+      background: linear-gradient(135deg, #1E9E55 0%, #25D366 100%);
+      transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .btn-whatsapp:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 10px 24px -8px rgba(37, 211, 102, 0.45);
+    }
+    /* Hide scrollbars nicely for horizontal sliders */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    /* Smooth slide transitions */
+    .fade-in { animation: fadeIn 0.35s ease-out forwards; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    /* Bottom nav safe padding on mobile */
+    .pb-mobile-nav { padding-bottom: 5.5rem; }
+    @media (min-width: 768px) {
+      .pb-mobile-nav { padding-bottom: 2.5rem; }
+    }
+    /* Product card hover smoothness */
+    .product-card {
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease;
+    }
+    .product-card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 14px 32px -10px rgba(15, 76, 92, 0.16);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ==================== TOAST NOTIFICATION ==================== -->
+  <div id="toast-container" class="fixed top-4 right-4 z-[9999] flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+  <!-- ==================== HEADER (Minimalist: Only Logo + Heading on Left, Cart Icon on Right) ==================== -->
+  <header class="sticky top-0 z-40 glass-surface shadow-sm border-b border-amber-900/10">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+      <button onclick="navigateHome()" class="flex items-center gap-2.5 group focus:outline-none">
+        <div id="header-logo-wrap" class="w-10 h-10 rounded-xl overflow-hidden flex items-center justify-center shadow-sm bg-gradient-to-br from-tealDeep via-terracotta to-saffron p-0.5 transition-transform group-hover:scale-105">
+          <!-- Default SVG Logo injected via JS -->
+        </div>
+        <span id="header-brand-name" class="font-display brand-emboss">AwrShop</span>
+      </button>
+
+      <!-- Small Cart Icon on Right -->
+      <button onclick="openCart()" class="relative p-2.5 rounded-full bg-white/80 hover:bg-white shadow-sm border border-amber-900/10 text-tealDeep transition-transform active:scale-95" aria-label="Open Cart">
+        <i class="fa-solid fa-bag-shopping text-lg"></i>
+        <span id="cart-badge" class="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-terracotta text-white text-[11px] font-bold flex items-center justify-center shadow-sm">0</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN CONTENT ==================== -->
+  <main id="app-main" class="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 pt-4 pb-mobile-nav">
+    <!-- Dynamic Views Render Here -->
+    <div id="view-home" class="space-y-8 fade-in"></div>
+    <div id="view-category" class="hidden space-y-6 fade-in"></div>
+    <div id="view-search" class="hidden space-y-6 fade-in"></div>
+    <div id="view-orders" class="hidden space-y-6 fade-in"></div>
+  </main>
+
+  <!-- ==================== FOOTER (Compact: Page Buttons + 2-line About Us + Dialer/WhatsApp/Socials + Copyright) ==================== -->
+  <footer class="bg-tealDeep text-white/90 pt-4 pb-24 mt-auto rounded-t-[1.25rem] shadow-painterly relative overflow-hidden">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 relative z-10 text-center space-y-2.5">
+      <!-- Pill Button Links for Store Pages -->
+      <div class="flex flex-nowrap items-center justify-center gap-1.5 sm:gap-2 pb-1">
+        <button onclick="openInfoPage('about')" class="px-2.5 sm:px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-[10px] sm:text-[11px] font-semibold text-white whitespace-nowrap transition active:scale-95">About Us</button>
+        <button onclick="openInfoPage('terms')" class="px-2.5 sm:px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-[10px] sm:text-[11px] font-semibold text-white whitespace-nowrap transition active:scale-95">Terms &amp; Policies</button>
+        <button onclick="openInfoPage('contact')" class="px-2.5 sm:px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-[10px] sm:text-[11px] font-semibold text-white whitespace-nowrap transition active:scale-95">Contact Us</button>
+      </div>
+
+      <p id="footer-tagline" class="text-[11px] sm:text-xs text-white/85 max-w-md mx-auto line-clamp-2 leading-snug">Curated everyday essentials painted with quality, warmth, and trust.</p>
+
+      <!-- Small Round Center-Aligned Social & Contact Icons (No captions) -->
+      <div id="footer-social-icons" class="flex items-center justify-center gap-2.5"></div>
+
+      <p id="footer-copyright" class="text-[10px] sm:text-[11px] text-white/60">© 2026 AwrShop. All rights reserved.</p>
+    </div>
+  </footer>
+
+  <!-- ==================== STICKY BOTTOM NAVIGATION (Mobile & Clean Desktop Pill) ==================== -->
+  <nav class="fixed bottom-0 left-0 right-0 z-40 md:bottom-4 md:left-1/2 md:-translate-x-1/2 md:w-auto md:min-w-[460px] glass-surface border-t md:border border-amber-900/10 md:rounded-full shadow-float px-2 py-2">
+    <div class="grid grid-cols-5 gap-1">
+      <button onclick="switchTab('home')" data-nav="home" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-2xl md:rounded-full text-tealDeep bg-tealDeep/10 transition">
+        <i class="fa-solid fa-house text-base"></i>
+        <span class="text-[10px] font-semibold mt-0.5">Home</span>
+      </button>
+      <button onclick="switchTab('category')" data-nav="category" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-2xl md:rounded-full text-muted hover:text-tealDeep transition">
+        <i class="fa-solid fa-grid-2 text-base fa-table-cells-large"></i>
+        <span class="text-[10px] font-semibold mt-0.5">Category</span>
+      </button>
+      <button onclick="switchTab('search')" data-nav="search" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-2xl md:rounded-full text-muted hover:text-tealDeep transition">
+        <i class="fa-solid fa-magnifying-glass text-base"></i>
+        <span class="text-[10px] font-semibold mt-0.5">Search</span>
+      </button>
+      <button onclick="switchTab('orders')" data-nav="orders" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-2xl md:rounded-full text-muted hover:text-tealDeep transition">
+        <i class="fa-solid fa-box-open text-base"></i>
+        <span class="text-[10px] font-semibold mt-0.5">Orders</span>
+      </button>
+      <button onclick="openAuthModal()" data-nav="user" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-2xl md:rounded-full text-muted hover:text-tealDeep transition">
+        <i class="fa-solid fa-user-circle text-base"></i>
+        <span id="nav-user-label" class="text-[10px] font-semibold mt-0.5">User</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ==================== CART & CHECKOUT DRAWER ==================== -->
+  <div id="cart-modal" class="fixed inset-0 z-50 hidden">
+    <div class="absolute inset-0 bg-black/45 backdrop-blur-sm" onclick="closeCart()"></div>
+    <div class="absolute right-0 top-0 bottom-0 w-full max-w-md bg-canvas shadow-2xl flex flex-col animate-in">
+      <div class="p-4 sm:p-5 bg-white border-b border-amber-900/10 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-bag-shopping text-terracotta text-lg"></i>
+          <h3 class="font-display font-bold text-xl text-tealDeep">Your Cart</h3>
+        </div>
+        <button onclick="closeCart()" class="w-9 h-9 rounded-full bg-canvas hover:bg-amber-100 flex items-center justify-center text-ink transition">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- Cart Body -->
+      <div id="cart-content" class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4"></div>
+
+      <!-- Cart Footer Totals & Buttons -->
+      <div id="cart-footer" class="p-4 sm:p-5 bg-white border-t border-amber-900/10 space-y-3"></div>
+    </div>
+  </div>
+
+  <!-- ==================== AUTH MODAL (Login / Register / Admin) ==================== -->
+  <div id="auth-modal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+    <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" onclick="closeAuthModal()"></div>
+    <div class="relative w-full max-w-md glass-surface rounded-3xl shadow-2xl overflow-hidden bg-surface">
+      <div class="p-5 hero-gradient text-white flex items-center justify-between">
+        <div>
+          <h3 class="font-display text-2xl font-bold">Account</h3>
+          <p class="text-xs text-white/80">Sign in, create an account, or access Admin</p>
+        </div>
+        <button onclick="closeAuthModal()" class="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- 3 Tabs: Login, Register, Admin -->
+      <div class="grid grid-cols-3 border-b border-amber-900/10 bg-canvas/60 text-sm font-semibold">
+        <button onclick="setAuthTab('login')" id="tab-btn-login" class="py-3 text-tealDeep border-b-2 border-tealDeep">Login</button>
+        <button onclick="setAuthTab('register')" id="tab-btn-register" class="py-3 text-muted hover:text-tealDeep">Register</button>
+        <button onclick="setAuthTab('admin')" id="tab-btn-admin" class="py-3 text-muted hover:text-tealDeep">Admin</button>
+      </div>
+
+      <div id="auth-body" class="p-5 sm:p-6"></div>
+    </div>
+  </div>
+
+  <!-- ==================== PRODUCT QUICK VIEW MODAL ==================== -->
+  <div id="product-modal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+    <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" onclick="closeProductModal()"></div>
+    <div id="product-modal-content" class="relative w-full max-w-lg bg-surface rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"></div>
+  </div>
+
+  <!-- ==================== INFO PAGE MODAL (About Us / Terms & Policies / Contact Us) ==================== -->
+  <div id="info-page-modal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+    <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" onclick="closeInfoPage()"></div>
+    <div class="relative w-full max-w-lg bg-surface rounded-3xl shadow-2xl overflow-hidden max-h-[85vh] flex flex-col">
+      <div class="px-5 py-4 hero-gradient text-white flex items-center justify-between shrink-0">
+        <h3 id="info-page-title" class="font-display text-xl font-bold">Page</h3>
+        <button onclick="closeInfoPage()" class="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition" aria-label="Close">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div id="info-page-body" class="p-5 overflow-y-auto text-sm text-ink/90 leading-relaxed whitespace-pre-line"></div>
+    </div>
+  </div>
+
+  <!-- ==================== ADMIN DASHBOARD FULL OVERLAY ==================== -->
+  <div id="admin-overlay" class="fixed inset-0 z-[60] hidden bg-canvas overflow-hidden flex flex-col">
+    <!-- Admin Header -->
+    <div class="bg-tealDeep text-white px-4 sm:px-6 h-16 flex items-center justify-between shadow-md shrink-0">
+      <div class="flex items-center gap-3">
+        <i class="fa-solid fa-palette text-saffron text-xl"></i>
+        <div>
+          <h2 class="font-display font-bold text-lg leading-tight">AwrShop CMS Dashboard</h2>
+          <p class="text-[11px] text-white/70">Full website control & IndexedDB storage</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="closeAdminDashboard()" class="px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold transition flex items-center gap-1.5">
+          <i class="fa-solid fa-store"></i> View Store
+        </button>
+        <button onclick="logoutAdmin()" class="px-3.5 py-1.5 rounded-full bg-terracotta hover:bg-terracotta/90 text-xs font-semibold transition">
+          Logout
+        </button>
+      </div>
+    </div>
+
+    <!-- Admin Layout -->
+    <div class="flex-1 flex flex-col md:flex-row overflow-hidden">
+      <!-- Sidebar Tabs -->
+      <aside class="md:w-56 bg-white border-b md:border-b-0 md:border-r border-amber-900/10 flex md:flex-col overflow-x-auto md:overflow-y-auto no-scrollbar shrink-0 p-2 gap-1">
+        <button onclick="setAdminTab('general')" data-admin-tab="general" class="admin-tab-btn px-3.5 py-2.5 rounded-xl text-left text-xs sm:text-sm font-semibold whitespace-nowrap flex items-center gap-2.5 bg-tealDeep/10 text-tealDeep">
+          <i class="fa-solid fa-sliders w-4"></i> General & UPI
+        </button>
+        <button onclick="setAdminTab('banners')" data-admin-tab="banners" class="admin-tab-btn px-3.5 py-2.5 rounded-xl text-left text-xs sm:text-sm font-semibold whitespace-nowrap flex items-center gap-2.5 text-muted hover:bg-canvas">
+          <i class="fa-solid fa-images w-4"></i> Hero & Ad Banners
+        </button>
+        <button onclick="setAdminTab('categories')" data-admin-tab="categories" class="admin-tab-btn px-3.5 py-2.5 rounded-xl text-left text-xs sm:text-sm font-semibold whitespace-nowrap flex items-center gap-2.5 text-muted hover:bg-canvas">
+          <i class="fa-solid fa-layer-group w-4"></i> Categories & Sub
+        </button>
+        <button onclick="setAdminTab('products')" data-admin-tab="products" class="admin-tab-btn px-3.5 py-2.5 rounded-xl text-left text-xs sm:text-sm font-semibold whitespace-nowrap flex items-center gap-2.5 text-muted hover:bg-canvas">
+          <i class="fa-solid fa-box w-4"></i> Products
+        </button>
+        <button onclick="setAdminTab('reviews')" data-admin-tab="reviews" class="admin-tab-btn px-3.5 py-2.5 rounded-xl text-left text-xs sm:text-sm font-semibold whitespace-nowrap flex items-center gap-2.5 text-muted hover:bg-canvas">
+          <i class="fa-solid fa-star w-4"></i> Reviews
+        </button>
+        <button onclick="setAdminTab('orders')" data-admin-tab="orders" class="admin-tab-btn px-3.5 py-2.5 rounded-xl text-left text-xs sm:text-sm font-semibold whitespace-nowrap flex items-center gap-2.5 text-muted hover:bg-canvas">
+          <i class="fa-solid fa-receipt w-4"></i> Orders
+        </button>
+        <button onclick="setAdminTab('pages')" data-admin-tab="pages" class="admin-tab-btn px-3.5 py-2.5 rounded-xl text-left text-xs sm:text-sm font-semibold whitespace-nowrap flex items-center gap-2.5 text-muted hover:bg-canvas">
+          <i class="fa-solid fa-file-lines w-4"></i> Pages
+        </button>
+      </aside>
+
+      <!-- Admin Content Area -->
+      <div id="admin-content" class="flex-1 overflow-y-auto p-4 sm:p-6"></div>
+    </div>
+  </div>
+
+  <!-- ==================== JAVASCRIPT APPLICATION ==================== -->
+  <script>
+    /*************************************************************************
+     * 1. CRYPTO UTILITIES (SHA-256 Hashing for Password Security)
+     * Default admin password ("admin123") is NEVER stored as plaintext here.
+     * Only its SHA-256 hex digest is stored in seed settings.
+     *************************************************************************/
+    const DEFAULT_ADMIN_HASH = '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9';
+
+    async function sha256(text) {
+      const encoder = new TextEncoder();
+      const data = encoder.encode(text);
+      const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+      const hashArray = Array.from(new Uint8Array(hashBuffer));
+      return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    /*************************************************************************
+     * 2. INDEXEDDB WRAPPER
+     *************************************************************************/
+    const DB_NAME = 'AwrShopDB';
+    const DB_VERSION = 1;
+    let dbInstance = null;
+
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        if (dbInstance) return resolve(dbInstance);
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          const stores = ['settings', 'heroSlides', 'adBanners', 'categories', 'products', 'reviews', 'users', 'orders', 'cart'];
+          stores.forEach(name => {
+            if (!db.objectStoreNames.contains(name)) {
+              db.createObjectStore(name, { keyPath: 'id' });
+            }
+          });
+        };
+        req.onsuccess = (e) => {
+          dbInstance = e.target.result;
+          resolve(dbInstance);
+        };
+        req.onerror = (e) => reject(e.target.error);
+      });
+    }
+
+    async function idbGetAll(storeName) {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function idbGet(storeName, id) {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).get(id);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function idbPut(storeName, value) {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const req = tx.objectStore(storeName).put(value);
+        req.onsuccess = () => resolve(value);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function idbDelete(storeName, id) {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const req = tx.objectStore(storeName).delete(id);
+        req.onsuccess = () => resolve(true);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function idbClear(storeName) {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const req = tx.objectStore(storeName).clear();
+        req.onsuccess = () => resolve(true);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    /*************************************************************************
+     * 3. DEFAULT SEED DATA (Inline SVG logo + reliable placeholder/Unsplash)
+     *************************************************************************/
+    const DEFAULT_LOGO_SVG = `data:image/svg+xml;utf8,` + encodeURIComponent(`
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+        <defs>
+          <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#0F4C5C"/>
+            <stop offset="55%" stop-color="#D95D39"/>
+            <stop offset="100%" stop-color="#F0A202"/>
+          </linearGradient>
+        </defs>
+        <rect width="100" height="100" rx="24" fill="url(#g)"/>
+        <path d="M26 68 L48 26 L56 26 L76 68 L66 68 L61 56 L41 56 L36 68 Z M45 47 L57 47 L51 34 Z" fill="#FFFDF9"/>
+        <circle cx="72" cy="28" r="6" fill="#F0A202" stroke="#FFFDF9" stroke-width="2"/>
+      </svg>
+    `);
+
+    const DEFAULT_UPI_QR_SVG = `data:image/svg+xml;utf8,` + encodeURIComponent(`
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+        <rect width="200" height="200" rx="16" fill="#FFFFFF" stroke="#0F4C5C" stroke-width="4"/>
+        <rect x="20" y="20" width="50" height="50" rx="6" fill="none" stroke="#0F4C5C" stroke-width="8"/>
+        <rect x="33" y="33" width="24" height="24" rx="2" fill="#D95D39"/>
+        <rect x="130" y="20" width="50" height="50" rx="6" fill="none" stroke="#0F4C5C" stroke-width="8"/>
+        <rect x="143" y="33" width="24" height="24" rx="2" fill="#0F4C5C"/>
+        <rect x="20" y="130" width="50" height="50" rx="6" fill="none" stroke="#0F4C5C" stroke-width="8"/>
+        <rect x="33" y="143" width="24" height="24" rx="2" fill="#0F4C5C"/>
+        <rect x="88" y="28" width="12" height="12" fill="#0F4C5C"/>
+        <rect x="104" y="44" width="12" height="12" fill="#D95D39"/>
+        <rect x="88" y="64" width="12" height="24" fill="#0F4C5C"/>
+        <rect x="30" y="88" width="24" height="12" fill="#0F4C5C"/>
+        <rect x="64" y="96" width="20" height="20" fill="#F0A202"/>
+        <rect x="96" y="96" width="24" height="24" rx="4" fill="#0F4C5C"/>
+        <rect x="132" y="88" width="16" height="16" fill="#D95D39"/>
+        <rect x="156" y="96" width="20" height="28" fill="#0F4C5C"/>
+        <rect x="90" y="136" width="18" height="18" fill="#0F4C5C"/>
+        <rect x="118" y="136" width="14" height="40" fill="#D95D39"/>
+        <rect x="144" y="144" width="32" height="14" fill="#0F4C5C"/>
+        <rect x="144" y="166" width="16" height="14" fill="#F0A202"/>
+        <text x="100" y="193" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="bold" fill="#0F4C5C">SCAN & PAY • AWRSHOP</text>
+      </svg>
+    `);
+
+    const SEED_SETTINGS = {
+      id: 'site_settings',
+      brandName: 'AwrShop',
+      tagline: 'Curated everyday essentials painted with quality, warmth, and trust.',
+      logo: DEFAULT_LOGO_SVG,
+      whatsappNumber: '9059085972',
+      dialerNumber: '9059085972',
+      deliveryCharge: 49,
+      upiOwnerName: 'AwrShop Store Owner',
+      upiId: 'awrshop@upi',
+      upiQrImage: DEFAULT_UPI_QR_SVG,
+      footerText: '© 2026 AwrShop. Crafted with care for seamless shopping.',
+      adminPasswordHash: DEFAULT_ADMIN_HASH,
+      socials: {
+        dialer: 'tel:9059085972',
+        facebook: 'https://facebook.com',
+        instagram: 'https://instagram.com',
+        youtube: 'https://youtube.com'
+      },
+      pages: {
+        about: {
+          title: 'About Us',
+          content: 'Welcome to AwrShop!\n\nWe bring curated everyday essentials—from farm-fresh veggies and groceries to stylish clothing, accessories, stationery, and smart gadgets—straight to your doorstep.\n\nOur promise is quality, warmth, and trustworthy service with seamless ordering.'
+        },
+        terms: {
+          title: 'Terms & Policies',
+          content: '1. Orders & Payments\nWe accept Cash on Delivery (COD), UPI QR payments, and direct WhatsApp orders.\n\n2. Delivery\nOrders are processed promptly and delivered within our estimated service window.\n\n3. Returns & Refunds\nPlease reach out within 24 hours of delivery for damaged or incorrect items.\n\n4. Privacy\nYour personal information is used strictly to fulfill and support your orders.'
+        },
+        contact: {
+          title: 'Contact Us',
+          content: 'Have a question or need help with an order? Reach out to us directly:\n\nPhone / Dialer: 9059085972\nWhatsApp: +91 9059085972\nBusiness Hours: Monday – Sunday, 9:00 AM – 9:00 PM\n\nYou can also tap the Call or WhatsApp icon in the footer to connect instantly!'
+        }
+      }
+    };
+
+    const SEED_HERO_SLIDES = [
+      {
+        id: 'hero-1',
+        title: 'Fresh Harvest, Delivered Daily',
+        subtitle: 'Farm-fresh vegetables and pantry staples handpicked for your kitchen.',
+        cta: 'Shop Fresh Veggies',
+        categoryId: 'cat-veggies',
+        image: 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=1400&q=80'
+      },
+      {
+        id: 'hero-2',
+        title: 'Artisan Style & Accessories',
+        subtitle: 'Timeless clothing, curated accessories, and handcrafted essentials.',
+        cta: 'Explore Fashion',
+        categoryId: 'cat-clothing',
+        image: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=1400&q=80'
+      },
+      {
+        id: 'hero-3',
+        title: 'Smart Gadgets & Fine Stationery',
+        subtitle: 'Elevate your daily workspace with sleek tech and creative supplies.',
+        cta: 'Browse Gadgets',
+        categoryId: 'cat-gadgets',
+        image: 'https://images.unsplash.com/photo-1468495244123-6c6c332eeece?auto=format&fit=crop&w=1400&q=80'
+      }
+    ];
+
+    const SEED_AD_BANNERS = [
+      {
+        id: 'ad-1',
+        title: 'Monsoon Wellness Edit • Up to 30% Off',
+        subtitle: 'Organic veggies & daily grocery bundles delivered to your door.',
+        image: 'https://images.unsplash.com/photo-1488459716781-31db52582fe9?auto=format&fit=crop&w=1200&q=80'
+      },
+      {
+        id: 'ad-2',
+        title: 'Back to Studio • Stationery & Gadgets',
+        subtitle: 'Bundle notebooks with smart accessories and save extra.',
+        image: 'https://images.unsplash.com/photo-1456735190827-d1262f71b8a3?auto=format&fit=crop&w=1200&q=80'
+      }
+    ];
+
+    const SEED_CATEGORIES = [
+      { id: 'cat-veggies', name: 'Fresh Veggies', image: 'https://images.unsplash.com/photo-1597362925123-77861d3fbac7?auto=format&fit=crop&w=400&q=80', subcategories: ['Leafy Greens', 'Root Veggies', 'Organic'] },
+      { id: 'cat-accessories', name: 'Accessories', image: 'https://images.unsplash.com/photo-1523293182086-7651a899d37f?auto=format&fit=crop&w=400&q=80', subcategories: ['Watches', 'Bags', 'Jewelry'] },
+      { id: 'cat-stationary', name: 'Stationary', image: 'https://images.unsplash.com/photo-1513542789411-b6a5d4f31634?auto=format&fit=crop&w=400&q=80', subcategories: ['Notebooks', 'Pens', 'Art Supplies'] },
+      { id: 'cat-grocery', name: 'Grocery', image: 'https://images.unsplash.com/photo-1583258292688-d0213dc5a3a8?auto=format&fit=crop&w=400&q=80', subcategories: ['Spices', 'Grains', 'Oils & Honey'] },
+      { id: 'cat-clothing', name: 'Clothing', image: 'https://images.unsplash.com/photo-1489987707025-afc232f7ea0f?auto=format&fit=crop&w=400&q=80', subcategories: ['Men', 'Women', 'Ethnic'] },
+      { id: 'cat-gadgets', name: 'Gadgets', image: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=400&q=80', subcategories: ['Audio', 'Wearables', 'Chargers'] }
+    ];
+
+    const SEED_PRODUCTS = [
+      { id: 'p-1', title: 'Organic Baby Spinach (250g)', categoryId: 'cat-veggies', subcategory: 'Leafy Greens', price: 45, originalPrice: 60, inStock: true, description: 'Crisp, pesticide-free farm baby spinach packed with nutrients.', image: 'https://images.unsplash.com/photo-1576045057995-568f588f82fb?auto=format&fit=crop&w=600&q=80' },
+      { id: 'p-2', title: 'Farm Red Tomatoes (1 kg)', categoryId: 'cat-veggies', subcategory: 'Organic', price: 55, originalPrice: 75, inStock: true, description: 'Juicy vine-ripened red tomatoes straight from local farms.', image: 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&w=600&q=80' },
+      { id: 'p-3', title: 'Sweet Orange Carrots (500g)', categoryId: 'cat-veggies', subcategory: 'Root Veggies', price: 40, originalPrice: 55, inStock: true, description: 'Crunchy and sweet carrots ideal for salads and cooking.', image: 'https://images.unsplash.com/photo-1598170845058-32b9d6a5da37?auto=format&fit=crop&w=600&q=80' },
+      { id: 'p-4', title: 'Classic Leather Watch', categoryId: 'cat-accessories', subcategory: 'Watches', price: 1499, originalPrice: 2199, inStock: true, description: 'Minimalist analog timepiece with genuine warm brown strap.', image: 'https://images.unsplash.com/photo-1524592094714-0f0654e20314?auto=format&fit=crop&w=600&q=80' },
+      { id: 'p-5', title: 'Artisan Canvas Tote Bag', categoryId: 'cat-accessories', subcategory: 'Bags', price: 699, originalPrice: 999, inStock: true, description: 'Spacious heavy-duty cotton canvas tote for everyday carry.', image: 'https://images.unsplash.com/photo-1544816155-12df9643f363?auto=format&fit=crop&w=600&q=80' },
+      { id: 'p-6', title: 'Linen Hardcover Journal', categoryId: 'cat-stationary', subcategory: 'Notebooks', price: 349, originalPrice: 499, inStock: true, description: '192 pages of thick 120gsm ivory paper with ribbon bookmark.', image: 'https://images.unsplash.com/photo-1544816155-12df9643f363?auto=format&fit=crop&w=600&q=80' },
+      { id: 'p-7', title: 'Watercolor Brush Pen Set', categoryId: 'cat-stationary', subcategory: 'Art Supplies', price: 549, originalPrice: 799, inStock: true, description: '24 rich vibrant colors perfect for painterly illustrations.', image: 'https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&fit=crop&w=600&q=80' },
+      { id: 'p-8', title: 'Wildflower Raw Honey (500g)', categoryId: 'cat-grocery', subcategory: 'Oils & Honey', price: 420, originalPrice: 520, inStock: true, description: 'Unfiltered, pure golden honey sourced from forest hives.', image: 'https://images.unsplash.com/photo-1587049352846-4a222e784d38?auto=format&fit=crop&w=600&q=80' },
+      { id: 'p-9', title: 'Premium Basmati Rice (5 kg)', categoryId: 'cat-grocery', subcategory: 'Grains', price: 680, originalPrice: 820, inStock: true, description: 'Extra-long aged aromatic grains for fluffy biryanis & pulao.', image: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&w=600&q=80' },
+      { id: 'p-10', title: 'Handloom Cotton Kurta', categoryId: 'cat-clothing', subcategory: 'Ethnic', price: 1199, originalPrice: 1699, inStock: true, description: 'Breathable woven cotton in rich earthy terracotta tones.', image: 'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?auto=format&fit=crop&w=600&q=80' },
+      { id: 'p-11', title: 'Relaxed Linen Shirt', categoryId: 'cat-clothing', subcategory: 'Men', price: 1350, originalPrice: 1899, inStock: true, description: 'Tailored comfort for warm afternoons and evening outings.', image: 'https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?auto=format&fit=crop&w=600&q=80' },
+      { id: 'p-12', title: 'Studio Wireless Headphones', categoryId: 'cat-gadgets', subcategory: 'Audio', price: 2499, originalPrice: 3499, inStock: true, description: 'Deep warm bass, 40-hour battery life, and plush ear cushions.', image: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=600&q=80' },
+      { id: 'p-13', title: 'Minimalist Smart Watch', categoryId: 'cat-gadgets', subcategory: 'Wearables', price: 2999, originalPrice: 4499, inStock: true, description: 'AMOLED display, heart-rate tracking, and 10-day battery.', image: 'https://images.unsplash.com/photo-1546868871-7041f2a55e12?auto=format&fit=crop&w=600&q=80' }
+    ];
+
+    const SEED_REVIEWS = [
+      { id: 'r-1', name: 'Ananya Reddy', rating: 5, date: '2026-12-20', status: 'approved', reply: 'Thank you Ananya! Glad you loved the harvest.', comment: 'Absolutely love the packaging and super fresh veggies! Delivered right on time in Hyderabad.' },
+      { id: 'r-2', name: 'Rohan Sharma', rating: 5, date: '2026-12-18', status: 'approved', reply: '', comment: 'The leather watch and wireless headphones feel super premium. WhatsApp order confirmation was instant!' },
+      { id: 'r-3', name: 'Meera Nair', rating: 5, date: '2026-12-15', status: 'approved', reply: 'We appreciate your support!', comment: 'Such a soothing, beautiful website to shop on. Found all my art supplies in seconds.' },
+      { id: 'r-4', name: 'Karthik Rao', rating: 4, date: '2026-12-12', status: 'approved', reply: '', comment: 'Wildflower honey is genuinely pure. Will definitely reorder groceries next week.' },
+      { id: 'r-5', name: 'Priya Verma', rating: 5, date: '2026-12-09', status: 'approved', reply: '', comment: 'Paid easily using the UPI scanner option. Smooth experience from cart to delivery!' }
+    ];
+
+    /*************************************************************************
+     * 4. APPLICATION STATE
+     *************************************************************************/
+    let state = {
+      settings: SEED_SETTINGS,
+      heroSlides: [],
+      adBanners: [],
+      categories: [],
+      products: [],
+      reviews: [],
+      cart: [],
+      currentUser: null,
+      isAdmin: false,
+      activeView: 'home',
+      selectedCategoryId: null,
+      selectedSubcategory: 'All',
+      heroIndex: 0,
+      heroTimer: null,
+      reviewIndex: 0,
+      reviewFormOpen: false,
+      adminTab: 'general',
+      authTab: 'login',
+      editingCategoryId: null,
+      editingProductId: null
+    };
+
+    /*************************************************************************
+     * 5. INITIALIZATION & SEEDING
+     *************************************************************************/
+    async function seedIfEmpty(storeName, items) {
+      const existing = await idbGetAll(storeName);
+      if (!existing.length) {
+        for (const item of items) {
+          await idbPut(storeName, item);
+        }
+      }
+    }
+
+    async function initApp() {
+      try {
+        await openDB();
+        const existingSettings = await idbGet('settings', 'site_settings');
+        if (!existingSettings) {
+          await idbPut('settings', SEED_SETTINGS);
+        }
+        await seedIfEmpty('heroSlides', SEED_HERO_SLIDES);
+        await seedIfEmpty('adBanners', SEED_AD_BANNERS);
+        await seedIfEmpty('categories', SEED_CATEGORIES);
+        await seedIfEmpty('products', SEED_PRODUCTS);
+        await seedIfEmpty('reviews', SEED_REVIEWS);
+
+        await reloadState();
+      } catch (err) {
+        console.error('IndexedDB init failed, using seed data:', err);
+        state.settings = SEED_SETTINGS;
+        state.heroSlides = SEED_HERO_SLIDES;
+        state.adBanners = SEED_AD_BANNERS;
+        state.categories = SEED_CATEGORIES;
+        state.products = SEED_PRODUCTS;
+        state.allReviews = SEED_REVIEWS;
+        state.reviews = SEED_REVIEWS;
+      }
+
+      // Restore user session from localStorage (stays logged in until manual logout)
+      const savedUser = localStorage.getItem('awrshop_user');
+      if (savedUser) {
+        try { state.currentUser = JSON.parse(savedUser); } catch (e) {}
+      }
+      // Restore admin session from localStorage (stays logged in until manual logout)
+      if (localStorage.getItem('awrshop_admin') === 'true') {
+        state.isAdmin = true;
+      }
+
+      // Track daily and total visitors in localStorage
+      trackVisitor();
+
+      renderBranding();
+      renderHome();
+      updateCartBadge();
+      updateNavUserLabel();
+      startHeroAutoplay();
+    }
+
+    function trackVisitor() {
+      const todayKey = new Date().toISOString().split('T')[0];
+      const stats = JSON.parse(localStorage.getItem('awrshop_visitor_stats') || '{"total":0,"byDate":{}}');
+      if (!sessionStorage.getItem('awrshop_visit_counted')) {
+        stats.total = (Number(stats.total) || 0) + 1;
+        stats.byDate[todayKey] = (Number(stats.byDate[todayKey]) || 0) + 1;
+        localStorage.setItem('awrshop_visitor_stats', JSON.stringify(stats));
+        sessionStorage.setItem('awrshop_visit_counted', '1');
+      }
+    }
+
+    async function estimateStorageMB() {
+      try {
+        if (navigator.storage && navigator.storage.estimate) {
+          const est = await navigator.storage.estimate();
+          if (est.usage != null) {
+            return (est.usage / (1024 * 1024)).toFixed(2);
+          }
+        }
+      } catch (e) {}
+      const payload = JSON.stringify({
+        s: state.settings,
+        h: state.heroSlides,
+        a: state.adBanners,
+        c: state.categories,
+        p: state.products,
+        r: state.allReviews || state.reviews
+      });
+      return (new Blob([payload]).size / (1024 * 1024)).toFixed(2);
+    }
+
+    async function reloadState() {
+      const rawSettings = (await idbGet('settings', 'site_settings')) || SEED_SETTINGS;
+      // Lock direct dialer and WhatsApp phone number to 9059085972
+      rawSettings.whatsappNumber = '9059085972';
+      rawSettings.dialerNumber = '9059085972';
+      rawSettings.socials = {
+        ...(rawSettings.socials || {}),
+        dialer: 'tel:9059085972'
+      };
+      rawSettings.pages = {
+        about: { ...SEED_SETTINGS.pages.about, ...(rawSettings.pages?.about || {}) },
+        terms: { ...SEED_SETTINGS.pages.terms, ...(rawSettings.pages?.terms || {}) },
+        contact: { ...SEED_SETTINGS.pages.contact, ...(rawSettings.pages?.contact || {}) }
+      };
+      state.settings = rawSettings;
+      state.heroSlides = (await idbGetAll('heroSlides')).sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+      state.adBanners = (await idbGetAll('adBanners')).sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+      state.categories = (await idbGetAll('categories')).sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+      state.products = await idbGetAll('products');
+      const allReviews = await idbGetAll('reviews');
+      state.allReviews = allReviews.sort((a, b) => new Date(b.date) - new Date(a.date));
+      state.reviews = state.allReviews.filter(r => (r.status || 'approved') === 'approved').slice(0, 10);
+      const rawCart = await idbGetAll('cart');
+      // Normalize cart items so every distinct productId is preserved without dropping items
+      const dedupMap = new Map();
+      for (const item of rawCart) {
+        const key = String(item.productId || item.id);
+        if (!dedupMap.has(key)) {
+          dedupMap.set(key, { ...item, id: key, productId: key, qty: Math.max(1, Number(item.qty) || 1) });
+        } else {
+          dedupMap.get(key).qty += Math.max(1, Number(item.qty) || 1);
+        }
+      }
+      state.cart = Array.from(dedupMap.values());
+    }
+    function readImageFile(input, callback, opts = {}) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const maxDim = opts.maxDim || 800;
+      const quality = opts.quality || 0.65;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, width);
+          canvas.height = Math.max(1, height);
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const compressed = canvas.toDataURL('image/jpeg', quality);
+          callback(compressed);
+        };
+        img.onerror = () => callback(e.target.result);
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function formatCurrency(num) {
+      return '₹' + Number(num || 0).toLocaleString('en-IN');
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, s => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[s]));
+    }
+
+    function renderBranding() {
+      const s = state.settings;
+      const logoHtml = `<img src="${s.logo || DEFAULT_LOGO_SVG}" alt="${escapeHtml(s.brandName)}" class="w-full h-full object-cover rounded-lg" onerror="this.src='${DEFAULT_LOGO_SVG}'">`;
+      document.getElementById('header-logo-wrap').innerHTML = logoHtml;
+      document.getElementById('header-brand-name').textContent = s.brandName || 'AwrShop';
+      document.getElementById('footer-tagline').textContent = s.tagline || '';
+      document.getElementById('footer-copyright').textContent = s.footerText || '© 2026 AwrShop.';
+
+      const soc = s.socials || {};
+      const icons = [
+        { key: 'dialer', href: 'tel:9059085972', icon: 'fa-solid fa-phone', brand: false, color: 'hover:bg-sage' },
+        { key: 'whatsapp', href: 'https://wa.me/919059085972', icon: 'fa-whatsapp', brand: true, color: 'hover:bg-green-500' },
+        { key: 'facebook', href: soc.facebook || 'https://facebook.com', icon: 'fa-facebook-f', brand: true, color: 'hover:bg-blue-600' },
+        { key: 'instagram', href: soc.instagram || 'https://instagram.com', icon: 'fa-instagram', brand: true, color: 'hover:bg-pink-600' },
+        { key: 'youtube', href: soc.youtube || 'https://youtube.com', icon: 'fa-youtube', brand: true, color: 'hover:bg-red-600' }
+      ];
+      document.getElementById('footer-social-icons').innerHTML = icons.map(i => `
+        <a href="${escapeHtml(i.href)}" ${i.brand ? 'target="_blank" rel="noopener"' : ''}
+           class="w-8 h-8 rounded-full bg-white/15 ${i.color} text-white flex items-center justify-center text-xs transition transform hover:scale-110"
+           aria-label="${i.key}">
+          <i class="${i.brand ? 'fa-brands' : ''} ${i.icon}"></i>
+        </a>
+      `).join('');
+    }
+
+    function updateNavUserLabel() {
+      const label = document.getElementById('nav-user-label');
+      if (state.isAdmin) label.textContent = 'Admin';
+      else if (state.currentUser) label.textContent = state.currentUser.name.split(' ')[0];
+      else label.textContent = 'User';
+    }
+
+    /*************************************************************************
+     * 6B. MISSING UI & INTERACTION HELPERS
+     *************************************************************************/
+    function showToast(msg, type = 'success') {
+      const wrap = document.getElementById('toast-container');
+      if (!wrap) return;
+      const el = document.createElement('div');
+      const bg = type === 'error' ? 'bg-terracotta' : type === 'info' ? 'bg-tealDeep' : 'bg-sage';
+      el.className = `${bg} text-white px-4 py-2.5 rounded-2xl shadow-lg text-xs font-semibold pointer-events-auto fade-in`;
+      el.textContent = msg;
+      wrap.appendChild(el);
+      setTimeout(() => el.remove(), 2600);
+    }
+
+    function updateCartBadge() {
+      const badge = document.getElementById('cart-badge');
+      if (!badge) return;
+      const count = state.cart.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
+      badge.textContent = count;
+    }
+
+    function getCartTotals() {
+      const subtotal = state.cart.reduce((sum, i) => sum + Number(i.price || 0) * Number(i.qty || 1), 0);
+      const delivery = state.cart.length ? Number(state.settings.deliveryCharge || 0) : 0;
+      return { subtotal, delivery, total: subtotal + delivery };
+    }
+
+    function navigateHome() {
+      switchTab('home');
+    }
+
+    function startHeroAutoplay() {
+      if (state.heroTimer) clearInterval(state.heroTimer);
+      if (!state.heroSlides.length) return;
+      state.heroTimer = setInterval(() => {
+        state.heroIndex = (state.heroIndex + 1) % state.heroSlides.length;
+        const track = document.getElementById('hero-track');
+        if (track) track.style.transform = `translateX(-${state.heroIndex * 100}%)`;
+        document.querySelectorAll('.hero-dot').forEach((dot, i) => {
+          dot.classList.toggle('bg-white', i === state.heroIndex);
+          dot.classList.toggle('w-6', i === state.heroIndex);
+          dot.classList.toggle('bg-white/50', i !== state.heroIndex);
+          dot.classList.toggle('w-2', i !== state.heroIndex);
+        });
+      }, 4500);
+    }
+
+    function setHeroSlide(index) {
+      state.heroIndex = index;
+      const track = document.getElementById('hero-track');
+      if (track) track.style.transform = `translateX(-${index * 100}%)`;
+      document.querySelectorAll('.hero-dot').forEach((dot, i) => {
+        dot.classList.toggle('bg-white', i === index);
+        dot.classList.toggle('w-6', i === index);
+        dot.classList.toggle('bg-white/50', i !== index);
+        dot.classList.toggle('w-2', i !== index);
+      });
+    }
+
+    function scrollReviews(dir) {
+      const slider = document.getElementById('reviews-slider');
+      if (!slider) return;
+      slider.scrollBy({ left: dir * (slider.clientWidth * 0.85), behavior: 'smooth' });
+    }
+
+    function openCategory(catId) {
+      if (!catId) return switchTab('home');
+      const cat = state.categories.find(c => c.id === catId);
+      const wrap = document.getElementById('view-category');
+      if (!cat || !wrap) return;
+      state.activeView = 'category';
+      ['home', 'category', 'search', 'orders'].forEach(v => {
+        document.getElementById(`view-${v}`).classList.toggle('hidden', v !== 'category');
+      });
+      const prods = state.products.filter(p => p.categoryId === catId);
+      wrap.innerHTML = `
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <button onclick="switchTab('home')" class="text-xs font-semibold text-tealDeep flex items-center gap-1"><i class="fa-solid fa-arrow-left"></i> Back</button>
+            <h2 class="font-display text-2xl font-bold text-tealDeep">${escapeHtml(cat.name)}</h2>
+            <span></span>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3 justify-items-center">
+            ${prods.length ? prods.map(productCardHtml).join('') : '<p class="col-span-full text-sm text-muted py-8">No products in this category yet.</p>'}
+          </div>
+        </div>
+      `;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function renderSearchPage() {
+      const wrap = document.getElementById('view-search');
+      if (!wrap) return;
+      wrap.innerHTML = `
+        <div class="space-y-4 max-w-2xl mx-auto">
+          <div class="relative">
+            <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-muted text-sm"></i>
+            <input type="text" oninput="runLiveSearch(this.value)" placeholder="Search products, categories..." autofocus
+                   class="w-full pl-11 pr-4 py-3 rounded-2xl bg-white border border-amber-900/15 shadow-card text-sm focus:outline-none focus:border-tealDeep" />
+          </div>
+          <div id="search-results"></div>
+        </div>
+      `;
+      runLiveSearch('');
+    }
+
+    async function renderOrdersPage() {
+      const wrap = document.getElementById('view-orders');
+      if (!wrap) return;
+      const orders = (await idbGetAll('orders')).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      wrap.innerHTML = `
+        <div class="max-w-2xl mx-auto space-y-4">
+          <h2 class="font-display text-2xl font-bold text-tealDeep">Your Orders</h2>
+          ${orders.length ? orders.map(o => `
+            <div class="bg-white rounded-2xl p-4 shadow-card border border-amber-900/10 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-tealDeep">#${escapeHtml(o.id)}</span>
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-saffron/20 text-amber-900">${escapeHtml(o.status || 'Pending')}</span>
+              </div>
+              <p class="text-xs text-muted">${escapeHtml((o.createdAt || '').split('T')[0])} • ${escapeHtml(o.paymentMethod || 'COD')}</p>
+              <p class="text-sm font-bold text-ink">Total: ${formatCurrency(o.total)}</p>
+            </div>
+          `).join('') : '<div class="bg-white rounded-2xl p-8 text-center text-muted text-sm shadow-card">No orders placed yet.</div>'}
+        </div>
+      `;
+    }
+
+    function openCart() {
+      document.getElementById('cart-modal').classList.remove('hidden');
+      renderCartDrawer();
+    }
+
+    function closeCart() {
+      document.getElementById('cart-modal').classList.add('hidden');
+    }
+
+    function renderCartDrawer() {
+      const content = document.getElementById('cart-content');
+      const footer = document.getElementById('cart-footer');
+      if (!content || !footer) return;
+      if (!state.cart.length) {
+        content.innerHTML = '<div class="text-center py-12 text-muted text-sm">Your cart is empty.</div>';
+        footer.innerHTML = '';
+        return;
+      }
+      content.innerHTML = state.cart.map(item => `
+        <div class="bg-white rounded-2xl p-3 shadow-card flex items-center gap-3 border border-amber-900/5">
+          <img src="${escapeHtml(item.image)}" class="w-14 h-14 rounded-xl object-cover bg-canvas shrink-0" onerror="this.src='https://placehold.co/100x100/FAF6F0/0F4C5C?text=Item'" />
+          <div class="flex-1 min-w-0">
+            <h4 class="text-xs font-bold text-[#1a1412] truncate">${escapeHtml(item.title)}</h4>
+            <p class="text-xs font-bold text-tealDeep mt-0.5">${formatCurrency(item.price)}</p>
+          </div>
+          <div class="flex items-center gap-1.5 bg-canvas rounded-xl px-1.5 py-1">
+            <button onclick="updateCartQty('${item.productId}', -1)" class="w-6 h-6 rounded-lg bg-white text-tealDeep text-xs font-bold">-</button>
+            <span class="text-xs font-bold w-5 text-center">${item.qty}</span>
+            <button onclick="updateCartQty('${item.productId}', 1)" class="w-6 h-6 rounded-lg bg-white text-tealDeep text-xs font-bold">+</button>
+          </div>
+        </div>
+      `).join('');
+
+      const { subtotal, delivery, total } = getCartTotals();
+      footer.innerHTML = `
+        <div class="space-y-1 text-xs">
+          <div class="flex justify-between text-muted"><span>Subtotal</span><span>${formatCurrency(subtotal)}</span></div>
+          <div class="flex justify-between text-muted"><span>Delivery</span><span>${formatCurrency(delivery)}</span></div>
+          <div class="flex justify-between font-bold text-sm text-tealDeep pt-1 border-t border-amber-900/10"><span>Total</span><span>${formatCurrency(total)}</span></div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="orderOnWhatsApp()" class="py-2.5 rounded-xl btn-whatsapp text-white text-xs font-semibold flex items-center justify-center gap-1.5"><i class="fa-brands fa-whatsapp text-sm"></i> WhatsApp</button>
+          <button onclick="openCheckoutView()" class="py-2.5 rounded-xl btn-primary text-white text-xs font-semibold">Proceed to Checkout</button>
+        </div>
+      `;
+    }
+
+    function openCheckoutView() {
+      const content = document.getElementById('cart-content');
+      const footer = document.getElementById('cart-footer');
+      if (!content || !footer || !state.cart.length) return;
+      const { subtotal, delivery, total } = getCartTotals();
+      const s = state.settings;
+      const u = state.currentUser;
+
+      content.innerHTML = `
+        <form id="checkout-form" onsubmit="confirmCheckoutOrder(event)" class="space-y-4">
+          <button type="button" onclick="renderCartDrawer()" class="text-xs font-semibold text-tealDeep flex items-center gap-1 hover:underline">
+            <i class="fa-solid fa-arrow-left"></i> Back to Cart
+          </button>
+
+          <!-- Delivery Address -->
+          <div class="bg-white rounded-2xl p-4 shadow-card border border-amber-900/10 space-y-2.5">
+            <h4 class="font-bold text-sm text-tealDeep">Delivery Address</h4>
+            <input id="chk-name" required value="${escapeHtml(u?.name || '')}" placeholder="Full Name" class="w-full px-3 py-2 rounded-xl bg-canvas border border-amber-900/15 text-xs" />
+            <input id="chk-mobile" required value="${escapeHtml(u?.mobile || '')}" placeholder="Mobile Number" class="w-full px-3 py-2 rounded-xl bg-canvas border border-amber-900/15 text-xs" />
+            <textarea id="chk-address" required rows="2" placeholder="House No., Street, Area, Landmark, Pincode" class="w-full px-3 py-2 rounded-xl bg-canvas border border-amber-900/15 text-xs"></textarea>
+          </div>
+
+          <!-- Payment Method -->
+          <div class="bg-white rounded-2xl p-4 shadow-card border border-amber-900/10 space-y-2.5">
+            <h4 class="font-bold text-sm text-tealDeep">Payment Method</h4>
+            <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-canvas cursor-pointer border border-amber-900/10">
+              <input type="radio" name="chk-pay" value="COD" checked onchange="toggleCheckoutUpi(false)" class="accent-tealDeep" />
+              <span class="text-xs font-semibold text-ink">Cash on Delivery (COD)</span>
+            </label>
+            <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-canvas cursor-pointer border border-amber-900/10">
+              <input type="radio" name="chk-pay" value="UPI" onchange="toggleCheckoutUpi(true)" class="accent-tealDeep" />
+              <span class="text-xs font-semibold text-ink">Pay via UPI Scanner</span>
+            </label>
+
+            <div id="chk-upi-box" class="hidden pt-2 text-center space-y-2 border-t border-amber-900/10">
+              ${(() => {
+                const upiIdRaw = (s.upiId || 'awrshop@upi').trim();
+                const isPlaceholder = upiIdRaw.toLowerCase() === 'awrshop@upi';
+                const upiHref = `upi://pay?pa=${upiIdRaw}&pn=${encodeURIComponent(s.upiOwnerName || 'AwrShop')}&am=${Number(total).toFixed(2)}&cu=INR&tn=${encodeURIComponent('AwrShop Order')}`;
+                return `
+                  <a href="${upiHref}" class="inline-block group" title="Tap to pay via UPI app">
+                    <img src="${s.upiQrImage || DEFAULT_UPI_QR_SVG}" alt="UPI QR" class="w-40 h-40 mx-auto rounded-xl object-contain bg-white border p-1.5 shadow-sm group-hover:ring-2 group-hover:ring-tealDeep transition" />
+                  </a>
+                  <p class="text-xs font-bold text-tealDeep">${escapeHtml(s.upiOwnerName || 'AwrShop')}</p>
+                  <div class="inline-flex items-center gap-2 bg-canvas px-3 py-1 rounded-full border border-amber-900/10">
+                    <span class="text-[11px] text-muted">UPI ID: <strong class="text-ink">${escapeHtml(upiIdRaw)}</strong></span>
+                    <button type="button" onclick="copyUpiId('${escapeHtml(upiIdRaw)}')" class="text-[10px] font-bold text-tealDeep hover:underline">Copy</button>
+                  </div>
+                  ${isPlaceholder ? `<p class="text-[10px] text-terracotta font-semibold bg-terracotta/10 px-2.5 py-1 rounded-lg">Note: Update to your real UPI ID &amp; QR in Admin Dashboard → General &amp; UPI so PhonePe/GPay can accept payments.</p>` : ''}
+                  <a href="${upiHref}" class="inline-flex items-center justify-center gap-1.5 w-full py-2.5 rounded-xl bg-tealDeep text-white text-xs font-bold shadow hover:opacity-95 transition">
+                    <i class="fa-solid fa-mobile-screen-button"></i> Pay ${formatCurrency(total)} via PhonePe / GPay / Paytm
+                  </a>
+                  <p class="text-[10px] text-muted">Scan the QR or tap the button above to pay, then enter your UTR below &amp; click Place Order.</p>
+                `;
+              })()}
+              <input id="chk-utr" placeholder="Enter Transaction ID / UTR (optional)" class="w-full px-3 py-1.5 rounded-xl bg-canvas border border-amber-900/15 text-xs" />
+            </div>
+          </div>
+
+          <!-- Items Summary -->
+          <div class="bg-white rounded-2xl p-4 shadow-card border border-amber-900/10 space-y-2">
+            <h4 class="font-bold text-sm text-tealDeep">Order Items (${state.cart.length})</h4>
+            <div class="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+              ${state.cart.map(i => `
+                <div class="flex justify-between text-xs">
+                  <span class="text-ink/85 truncate pr-2">${escapeHtml(i.title)} × ${i.qty}</span>
+                  <span class="font-semibold text-tealDeep shrink-0">${formatCurrency(i.price * i.qty)}</span>
+                </div>
+              `).join('')}
+            </div>
+            <div class="pt-2 border-t border-amber-900/10 space-y-1 text-xs">
+              <div class="flex justify-between text-muted"><span>Subtotal</span><span>${formatCurrency(subtotal)}</span></div>
+              <div class="flex justify-between text-muted"><span>Delivery</span><span>${formatCurrency(delivery)}</span></div>
+              <div class="flex justify-between font-bold text-sm text-tealDeep pt-1"><span>Total</span><span>${formatCurrency(total)}</span></div>
+            </div>
+          </div>
+        </form>
+      `;
+
+      footer.innerHTML = `
+        <button type="submit" form="checkout-form" class="w-full py-3 rounded-xl btn-accent text-white text-sm font-bold shadow">
+          Place Order • ${formatCurrency(total)}
+        </button>
+      `;
+    }
+
+    function toggleCheckoutUpi(show) {
+      const box = document.getElementById('chk-upi-box');
+      if (box) box.classList.toggle('hidden', !show);
+    }
+
+    function copyUpiId(upiId) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(upiId).then(() => showToast('UPI ID copied!'));
+      } else {
+        const tmp = document.createElement('input');
+        tmp.value = upiId;
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand('copy');
+        tmp.remove();
+        showToast('UPI ID copied!');
+      }
+    }
+
+    async function confirmCheckoutOrder(e) {
+      e.preventDefault();
+      if (!state.cart.length) return;
+      const { total } = getCartTotals();
+      const payMethod = document.querySelector('input[name="chk-pay"]:checked')?.value || 'COD';
+      const utr = document.getElementById('chk-utr')?.value.trim() || '';
+      const order = {
+        id: 'ORD' + Date.now().toString().slice(-6),
+        customerName: document.getElementById('chk-name').value.trim(),
+        mobile: document.getElementById('chk-mobile').value.trim(),
+        address: document.getElementById('chk-address').value.trim(),
+        items: [...state.cart],
+        total,
+        paymentMethod: payMethod === 'UPI' ? (utr ? `UPI (${utr})` : 'UPI Scanner') : 'COD',
+        status: 'Pending',
+        createdAt: new Date().toISOString()
+      };
+      await idbPut('orders', order);
+      await idbClear('cart');
+      state.cart = [];
+      updateCartBadge();
+      closeCart();
+      showToast(`Order #${order.id} placed successfully!`);
+      switchTab('orders');
+    }
+
+    async function placeOrderCOD() {
+      openCheckoutView();
+    }
+
+    async function placeOrderCOD() {
+      if (!state.cart.length) return;
+      const { total } = getCartTotals();
+      const order = {
+        id: 'ORD' + Date.now().toString().slice(-6),
+        customerName: state.currentUser ? state.currentUser.name : 'Guest',
+        items: [...state.cart],
+        total,
+        paymentMethod: 'COD / UPI',
+        status: 'Pending',
+        createdAt: new Date().toISOString()
+      };
+      await idbPut('orders', order);
+      await idbClear('cart');
+      state.cart = [];
+      updateCartBadge();
+      closeCart();
+      showToast(`Order #${order.id} placed!`);
+      switchTab('orders');
+    }
+
+    function openProductModal(productId) {
+      const p = state.products.find(x => x.id === productId);
+      const modal = document.getElementById('product-modal');
+      const content = document.getElementById('product-modal-content');
+      if (!p || !modal || !content) return;
+      const imgs = [p.image, ...(Array.isArray(p.images) ? p.images : [])].filter((v, i, arr) => v && arr.indexOf(v) === i).slice(0, 3);
+      if (!imgs.length) imgs.push('https://placehold.co/600x400/FAF6F0/0F4C5C?text=AwrShop');
+      const discount = p.originalPrice > p.price ? Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100) : 0;
+      const cat = state.categories.find(c => c.id === p.categoryId);
+
+      content.innerHTML = `
+        <div class="relative bg-white border-b border-amber-900/10">
+          <button onclick="closeProductModal()" class="absolute top-3 right-3 z-10 w-9 h-9 rounded-full bg-white/95 text-ink flex items-center justify-center shadow-md border border-amber-900/10" aria-label="Close">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+          <div class="aspect-[4/3] w-full bg-canvas flex items-center justify-center overflow-hidden p-2">
+            <img id="modal-main-img" src="${escapeHtml(imgs[0])}" class="max-w-full max-h-full object-contain" onerror="this.src='https://placehold.co/600x400/FAF6F0/0F4C5C?text=AwrShop'" />
+          </div>
+          ${imgs.length > 1 ? `
+            <div class="flex items-center justify-center gap-2 pb-3 px-4">
+              ${imgs.map((src, i) => `
+                <button type="button" onclick="document.getElementById('modal-main-img').src='${escapeHtml(src)}'" class="w-14 h-14 rounded-xl border-2 ${i === 0 ? 'border-tealDeep' : 'border-amber-900/15'} bg-canvas overflow-hidden p-0.5 hover:border-tealDeep transition">
+                  <img src="${escapeHtml(src)}" class="w-full h-full object-contain" />
+                </button>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+        <div class="p-5 space-y-3 overflow-y-auto">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full bg-tealDeep/10 text-tealDeep text-[10px] font-bold">${escapeHtml(cat?.name || 'Product')}</span>
+            ${p.subcategory ? `<span class="px-2.5 py-0.5 rounded-full bg-saffron/20 text-amber-900 text-[10px] font-bold">${escapeHtml(p.subcategory)}</span>` : ''}
+            ${p.quantity ? `<span class="px-2.5 py-0.5 rounded-full bg-sage/15 text-sage text-[10px] font-bold">${escapeHtml(p.quantity)}</span>` : ''}
+            ${discount > 0 ? `<span class="px-2.5 py-0.5 rounded-full bg-terracotta text-white text-[10px] font-bold">${discount}% OFF</span>` : ''}
+          </div>
+          <h3 class="font-display text-xl sm:text-2xl font-bold text-ink leading-snug">${escapeHtml(p.title)}</h3>
+          <div class="flex items-baseline gap-2.5">
+            <span class="text-2xl font-bold text-tealDeep">${formatCurrency(p.price)}</span>
+            ${p.originalPrice > p.price ? `<span class="text-sm text-muted line-through">${formatCurrency(p.originalPrice)}</span>` : ''}
+          </div>
+          <p class="text-sm text-ink/80 leading-relaxed">${escapeHtml(p.description || 'Quality assured product from AwrShop.')}</p>
+          <div class="grid grid-cols-2 gap-2.5 pt-2">
+            <button onclick="addToCart('${p.id}'); closeProductModal();" class="py-3 rounded-xl btn-primary text-white text-sm font-semibold flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-bag-shopping"></i> Add to Cart
+            </button>
+            <button onclick="buyNowProduct('${p.id}')" class="py-3 rounded-xl btn-accent text-white text-sm font-semibold flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-bolt"></i> Buy Now
+            </button>
+          </div>
+        </div>
+      `;
+      modal.classList.remove('hidden');
+    }
+
+    function closeProductModal() {
+      document.getElementById('product-modal').classList.add('hidden');
+    }
+
+    async function buyNowProduct(productId) {
+      await addToCart(productId);
+      closeProductModal();
+      openCart();
+    }
+
+    function closeInfoPage() {
+      document.getElementById('info-page-modal').classList.add('hidden');
+    }
+
+    function openAuthModal(tab = 'login') {
+      document.getElementById('auth-modal').classList.remove('hidden');
+      setAuthTab(tab);
+    }
+
+    function closeAuthModal() {
+      document.getElementById('auth-modal').classList.add('hidden');
+    }
+
+    function setAuthTab(tab) {
+      state.authTab = tab;
+      ['login', 'register', 'admin'].forEach(t => {
+        const btn = document.getElementById(`tab-btn-${t}`);
+        if (!btn) return;
+        const active = t === tab;
+        btn.classList.toggle('text-tealDeep', active);
+        btn.classList.toggle('border-b-2', active);
+        btn.classList.toggle('border-tealDeep', active);
+        btn.classList.toggle('text-muted', !active);
+      });
+      renderAuthBody();
+    }
+
+    function renderAuthBody() {
+      const body = document.getElementById('auth-body');
+      if (!body) return;
+      if (state.authTab === 'login') {
+        if (state.currentUser || state.isAdmin) {
+          body.innerHTML = `
+            <div class="text-center space-y-3 py-4">
+              <div class="w-12 h-12 mx-auto rounded-full bg-tealDeep/10 text-tealDeep flex items-center justify-center text-xl">
+                <i class="fa-solid fa-user-check"></i>
+              </div>
+              ${state.currentUser ? `
+                <p class="text-sm text-tealDeep font-bold">Logged in as ${escapeHtml(state.currentUser.name)}</p>
+                <p class="text-xs text-muted">${escapeHtml(state.currentUser.mobile)}</p>
+                <button onclick="logoutUser()" class="px-5 py-2 rounded-xl bg-terracotta text-white text-xs font-semibold">Logout User</button>
+              ` : ''}
+              ${state.isAdmin ? `
+                <div class="pt-2 space-y-2 border-t border-amber-900/10">
+                  <p class="text-xs font-bold text-sage">Admin Session Active</p>
+                  <div class="flex items-center justify-center gap-2">
+                    <button onclick="closeAuthModal(); openAdminDashboard();" class="px-4 py-2 rounded-xl btn-primary text-white text-xs font-semibold">Admin Dashboard</button>
+                    <button onclick="logoutAdmin(); closeAuthModal();" class="px-4 py-2 rounded-xl bg-terracotta text-white text-xs font-semibold">Logout Admin</button>
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          `;
+        } else {
+          body.innerHTML = `
+            <form onsubmit="handleUserLogin(event)" class="space-y-3">
+              <input id="login-mobile" required placeholder="Mobile Number" class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+              <input id="login-pass" type="password" required placeholder="Password" class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+              <button type="submit" class="w-full py-2.5 rounded-xl btn-primary text-white text-sm font-semibold">Login</button>
+            </form>
+          `;
+        }
+      } else if (state.authTab === 'register') {
+        body.innerHTML = `
+          <form onsubmit="handleUserRegister(event)" class="space-y-3">
+            <input id="reg-name" required placeholder="Full Name" class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+            <input id="reg-mobile" required placeholder="Mobile Number" class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+            <input id="reg-pass" type="password" required placeholder="Create Password" class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+            <button type="submit" class="w-full py-2.5 rounded-xl btn-primary text-white text-sm font-semibold">Create Account</button>
+          </form>
+        `;
+      } else {
+        body.innerHTML = `
+          <form onsubmit="handleAdminLogin(event)" class="space-y-3">
+            <input id="admin-pass-input" type="password" required placeholder="Enter Admin Password" class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+            <button type="submit" class="w-full py-2.5 rounded-xl btn-accent text-white text-sm font-semibold">Open Admin Dashboard</button>
+          </form>
+        `;
+      }
+    }
+
+    /*************************************************************************
+     * 7. NAVIGATION
+     *************************************************************************/
+    function switchTab(tab) {
+      state.activeView = tab;
+      ['home', 'category', 'search', 'orders'].forEach(v => {
+        document.getElementById(`view-${v}`).classList.toggle('hidden', v !== tab);
+      });
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const isActive = btn.dataset.nav === tab;
+        btn.classList.toggle('text-tealDeep', isActive);
+        btn.classList.toggle('bg-tealDeep/10', isActive);
+        btn.classList.toggle('text-muted', !isActive);
+      });
+
+      if (tab === 'home') {
+        renderHome();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (tab === 'category') {
+        // Show the Categories section on the Home page and scroll smoothly to it
+        state.activeView = 'home';
+        ['home', 'category', 'search', 'orders'].forEach(v => {
+          document.getElementById(`view-${v}`).classList.toggle('hidden', v !== 'home');
+        });
+        document.querySelectorAll('.nav-btn').forEach(btn => {
+          const isActive = btn.dataset.nav === 'category';
+          btn.classList.toggle('text-tealDeep', isActive);
+          btn.classList.toggle('bg-tealDeep/10', isActive);
+          btn.classList.toggle('text-muted', !isActive);
+        });
+        renderHome();
+        setTimeout(() => {
+          const sec = document.getElementById('home-categories-section');
+          if (sec) {
+            sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            sec.classList.add('ring-2', 'ring-saffron', 'rounded-3xl', 'p-2');
+            setTimeout(() => sec.classList.remove('ring-2', 'ring-saffron', 'rounded-3xl', 'p-2'), 1400);
+          }
+        }, 60);
+      } else if (tab === 'search') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        renderSearchPage();
+      } else if (tab === 'orders') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        renderOrdersPage();
+      }
+    }
+
+    async function handleUserRegister(e) {
+      e.preventDefault();
+      const name = document.getElementById('reg-name').value.trim();
+      const mobile = document.getElementById('reg-mobile').value.trim();
+      const pass = document.getElementById('reg-pass').value;
+      const existing = await idbGet('users', mobile);
+      if (existing) return showToast('Mobile number already registered', 'error');
+      const passwordHash = await sha256(pass);
+      const user = { id: mobile, name, mobile, passwordHash };
+      await idbPut('users', user);
+      state.currentUser = { name, mobile };
+      localStorage.setItem('awrshop_user', JSON.stringify(state.currentUser));
+      updateNavUserLabel();
+      closeAuthModal();
+      showToast('Account created & logged in!');
+    }
+
+    async function handleUserLogin(e) {
+      e.preventDefault();
+      const mobile = document.getElementById('login-mobile').value.trim();
+      const pass = document.getElementById('login-pass').value;
+      const user = await idbGet('users', mobile);
+      if (!user) return showToast('Account not found', 'error');
+      const hash = await sha256(pass);
+      if (hash !== user.passwordHash) return showToast('Incorrect password', 'error');
+      state.currentUser = { name: user.name, mobile: user.mobile };
+      localStorage.setItem('awrshop_user', JSON.stringify(state.currentUser));
+      updateNavUserLabel();
+      closeAuthModal();
+      showToast(`Welcome back, ${user.name}!`);
+    }
+
+    function logoutUser() {
+      state.currentUser = null;
+      localStorage.removeItem('awrshop_user');
+      updateNavUserLabel();
+      renderAuthBody();
+      showToast('Logged out', 'info');
+    }
+
+    async function handleAdminLogin(e) {
+      e.preventDefault();
+      const input = document.getElementById('admin-pass-input').value;
+      const hash = await sha256(input);
+      if (hash === state.settings.adminPasswordHash) {
+        state.isAdmin = true;
+        localStorage.setItem('awrshop_admin', 'true');
+        updateNavUserLabel();
+        closeAuthModal();
+        openAdminDashboard();
+        showToast('Welcome to Admin Dashboard');
+      } else {
+        showToast('Invalid admin password', 'error');
+      }
+    }
+
+    /*************************************************************************
+     * 13. FULL ADMIN DASHBOARD (CMS)
+     *************************************************************************/
+    function openAdminDashboard() {
+      document.getElementById('admin-overlay').classList.remove('hidden');
+      setAdminTab(state.adminTab);
+    }
+
+    function closeAdminDashboard() {
+      document.getElementById('admin-overlay').classList.add('hidden');
+      renderBranding();
+      renderHome();
+    }
+
+    function logoutAdmin() {
+      state.isAdmin = false;
+      localStorage.removeItem('awrshop_admin');
+      updateNavUserLabel();
+      closeAdminDashboard();
+      showToast('Admin logged out', 'info');
+    }
+
+    function productCardHtml(p) {
+      const discount = p.originalPrice > p.price
+        ? Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100)
+        : 0;
+      return `
+        <div class="product-card bg-surface rounded-2xl overflow-hidden shadow-card border border-amber-900/5 flex flex-col shrink-0 w-[148px] sm:w-[184px]">
+          <div class="relative aspect-square overflow-hidden bg-canvas cursor-pointer" onclick="openProductModal('${p.id}')">
+            <img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}" class="w-full h-full object-cover transition-transform duration-500 hover:scale-105" onerror="this.src='https://placehold.co/400x400/FAF6F0/0F4C5C?text=AwrShop'">
+            ${discount > 0 ? `<span class="absolute top-1.5 left-1.5 bg-terracotta text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full shadow-sm">${discount}% OFF</span>` : ''}
+          </div>
+          <div class="p-2.5 flex flex-col flex-1 justify-between gap-2 text-center items-center">
+            <div class="w-full">
+              <h4 onclick="openProductModal('${p.id}')" class="font-bold text-xs sm:text-[13px] text-[#1a1412] line-clamp-2 cursor-pointer hover:text-tealDeep">${escapeHtml(p.title)}</h4>
+              ${p.quantity ? `<p class="text-[10px] font-semibold text-sage mt-0.5">${escapeHtml(p.quantity)}</p>` : ''}
+              <div class="flex items-baseline justify-center gap-1.5 mt-1">
+                <span class="font-bold text-xs sm:text-sm text-tealDeep">${formatCurrency(p.price)}</span>
+                ${p.originalPrice > p.price ? `<span class="text-[10px] text-muted line-through">${formatCurrency(p.originalPrice)}</span>` : ''}
+              </div>
+            </div>
+            <button onclick="addToCart('${p.id}')" class="w-full py-1.5 rounded-xl btn-primary text-white text-[11px] font-semibold flex items-center justify-center gap-1 active:scale-95">
+              <i class="fa-solid fa-plus text-[9px]"></i> Add to Cart
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderHome() {
+      const container = document.getElementById('view-home');
+
+      // 1. Hero Slider (Compact height on both mobile and desktop)
+      // 1. Hero Slider (Clean image only, clickable redirect, animated dots OUTSIDE below image box)
+      const heroHtml = state.heroSlides.length ? `
+        <section class="space-y-2.5">
+          <div class="relative rounded-3xl overflow-hidden shadow-painterly bg-canvas">
+            <div id="hero-track" class="flex transition-transform duration-700 ease-out" style="transform: translateX(-${state.heroIndex * 100}%)">
+              ${state.heroSlides.map(slide => {
+                const targetUrl = slide.linkUrl ? escapeHtml(slide.linkUrl) : '';
+                const clickAttr = targetUrl
+                  ? `onclick="window.open('${targetUrl}', '_blank')"`
+                  : (slide.categoryId ? `onclick="openCategory('${slide.categoryId}')"` : '');
+                return `
+                  <div class="min-w-full relative h-[155px] sm:h-[225px] md:h-[265px] cursor-pointer" ${clickAttr}>
+                    <img src="${escapeHtml(slide.image)}" alt="Banner" class="w-full h-full object-cover" onerror="this.src='https://placehold.co/1200x300/0F4C5C/FFFFFF?text=AwrShop'">
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+          <!-- Animated Navigation Dots Outside the Image Box -->
+          <div class="flex items-center justify-center gap-2">
+            ${state.heroSlides.map((_, i) => `
+              <button onclick="setHeroSlide(${i})" class="hero-dot h-2 rounded-full transition-all duration-300 ${i === state.heroIndex ? 'bg-tealDeep w-6' : 'bg-tealDeep/30 w-2'}" aria-label="Slide ${i + 1}"></button>
+            `).join('')}
+          </div>
+        </section>
+      ` : '';
+
+      // 2. Featured Categories Grid
+      const catsHtml = `
+        <section id="home-categories-section" class="space-y-4 transition-all">
+          <div class="flex items-end justify-between">
+            <div>
+              <span class="text-[11px] font-bold uppercase tracking-widest text-terracotta">Curated Aisles</span>
+              <h2 class="font-display brand-emboss text-2xl sm:text-3xl">Featured Categories</h2>
+            </div>
+            <button onclick="switchTab('category')" class="text-xs sm:text-sm font-semibold text-tealDeep hover:text-terracotta flex items-center gap-1">
+              View All <i class="fa-solid fa-chevron-right text-[10px]"></i>
+            </button>
+          </div>
+          <div class="grid grid-cols-3 sm:grid-cols-6 gap-3 sm:gap-4">
+            ${state.categories.map(cat => `
+              <button onclick="openCategory('${cat.id}')" class="group flex flex-col items-center gap-2 text-center focus:outline-none">
+                <div class="w-full aspect-square rounded-2xl overflow-hidden shadow-card border-2 border-white group-hover:border-saffron transition-all bg-white">
+                  <img src="${escapeHtml(cat.image)}" alt="${escapeHtml(cat.name)}" class="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" onerror="this.src='https://placehold.co/300x300/FAF6F0/0F4C5C?text=Category'">
+                </div>
+                <span class="text-xs sm:text-sm font-bold text-[#1a1412] group-hover:text-tealDeep leading-tight">${escapeHtml(cat.name)}</span>
+              </button>
+            `).join('')}
+          </div>
+        </section>
+      `;
+
+      // 3. Category Product Sliders with In-Between Ad Banners
+      const sectionsHtml = state.categories.map((cat, idx) => {
+        const catProducts = state.products.filter(p => p.categoryId === cat.id);
+        const adBanner = (idx > 0 && idx % 2 === 0 && state.adBanners.length)
+          ? state.adBanners[(Math.floor(idx / 2) - 1) % state.adBanners.length]
+          : null;
+        const adHtml = adBanner ? `
+          <section class="relative rounded-3xl overflow-hidden shadow-painterly h-[110px] sm:h-[145px] cursor-pointer" ${adBanner.linkUrl ? `onclick="window.open('${escapeHtml(adBanner.linkUrl)}', '_blank')"` : ''}>
+            <img src="${escapeHtml(adBanner.image)}" alt="Advertisement" class="w-full h-full object-cover" onerror="this.src='https://placehold.co/1200x200/D95D39/FFFFFF?text=Special+Offer'">
+          </section>
+        ` : '';
+        if (!catProducts.length) return adHtml;
+        return `
+          ${adHtml}
+          <section class="space-y-3">
+            <div class="flex items-end justify-between">
+              <h3 class="font-display text-xl sm:text-2xl font-bold text-tealDeep">${escapeHtml(cat.name)}</h3>
+              <button onclick="openCategory('${cat.id}')" class="text-xs font-semibold text-terracotta hover:underline">See All</button>
+            </div>
+            <div class="flex gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-2">
+              ${catProducts.map(productCardHtml).join('')}
+            </div>
+          </section>
+        `;
+      }).join('');
+
+      // 4. Customer Reviews Slider (Write Review button right beside heading, arrows on line above, login-gated)
+      const reviewsHtml = `
+        <section class="space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <span class="text-[11px] font-bold uppercase tracking-widest text-sage">Loved By Customers</span>
+              <h2 class="font-display brand-emboss text-2xl sm:text-3xl">Customer Reviews</h2>
+            </div>
+            <button onclick="toggleWriteReviewForm()" class="px-4 py-2 rounded-xl btn-primary text-white text-xs sm:text-sm font-semibold shrink-0 flex items-center gap-1.5 shadow">
+              <i class="fa-solid fa-pen-to-square"></i> Write Review
+            </button>
+          </div>
+
+          <!-- Arrows on their own separate line above slider -->
+          <div class="flex items-center justify-end gap-2">
+            <button onclick="scrollReviews(-1)" class="w-8 h-8 rounded-full bg-white shadow-sm border border-amber-900/10 text-tealDeep hover:bg-tealDeep hover:text-white transition" aria-label="Previous Review"><i class="fa-solid fa-chevron-left text-xs"></i></button>
+            <button onclick="scrollReviews(1)" class="w-8 h-8 rounded-full bg-white shadow-sm border border-amber-900/10 text-tealDeep hover:bg-tealDeep hover:text-white transition" aria-label="Next Review"><i class="fa-solid fa-chevron-right text-xs"></i></button>
+          </div>
+
+          ${state.reviewFormOpen && state.currentUser ? `
+            <form onsubmit="submitReview(event)" class="glass-surface rounded-2xl p-4 sm:p-5 border border-amber-900/10 flex flex-col sm:flex-row gap-3 items-stretch sm:items-end fade-in">
+              <div class="flex-1 space-y-1">
+                <label class="text-xs font-semibold text-tealDeep">Posting as ${escapeHtml(state.currentUser.name)} (Pending Admin Approval)</label>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select id="rev-rating" class="px-3 py-2 rounded-xl bg-white border border-amber-900/15 text-sm focus:outline-none focus:border-tealDeep">
+                    <option value="5">5 Stars — Loved it!</option>
+                    <option value="4">4 Stars — Very Good</option>
+                    <option value="3">3 Stars — Good</option>
+                    <option value="2">2 Stars — Fair</option>
+                    <option value="1">1 Star — Needs Work</option>
+                  </select>
+                  <input id="rev-comment" type="text" required placeholder="Write a short comment..." class="px-3 py-2 rounded-xl bg-white border border-amber-900/15 text-sm focus:outline-none focus:border-tealDeep" />
+                </div>
+              </div>
+              <button type="submit" class="px-5 py-2.5 rounded-xl btn-primary text-white text-xs sm:text-sm font-semibold shrink-0">Submit Review</button>
+            </form>
+          ` : ''}
+
+          <div id="reviews-slider" class="flex gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-smooth pb-2">
+            ${state.reviews.map(r => `
+              <div class="snap-start shrink-0 w-full md:w-[calc(33.333%-11px)] bg-surface rounded-2xl p-5 shadow-card border border-amber-900/5 flex flex-col justify-between gap-3">
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between">
+                    <div class="flex text-saffron text-xs gap-0.5">
+                      ${Array.from({ length: 5 }, (_, i) => `<i class="fa-${i < r.rating ? 'solid' : 'regular'} fa-star"></i>`).join('')}
+                    </div>
+                    <span class="text-[11px] text-muted">${escapeHtml(r.date)}</span>
+                  </div>
+                  <p class="text-sm text-ink/85 italic leading-relaxed">"${escapeHtml(r.comment)}"</p>
+                  ${r.reply ? `
+                    <div class="bg-canvas rounded-xl p-2.5 border-l-2 border-tealDeep text-xs text-tealDeep">
+                      <span class="font-bold">Store Reply:</span> ${escapeHtml(r.reply)}
+                    </div>
+                  ` : ''}
+                </div>
+                <div class="flex items-center gap-2.5 pt-2 border-t border-amber-900/5">
+                  <div class="w-8 h-8 rounded-full bg-gradient-to-br from-tealDeep to-sage text-white font-bold text-xs flex items-center justify-center">
+                    ${escapeHtml(r.name.charAt(0).toUpperCase())}
+                  </div>
+                  <span class="text-xs font-bold text-tealDeep">${escapeHtml(r.name)}</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </section>
+      `;
+
+      container.innerHTML = heroHtml + catsHtml + sectionsHtml + reviewsHtml;
+    }
+
+    function toggleWriteReviewForm() {
+      if (!state.currentUser) {
+        showToast('Please login or register to write a review', 'info');
+        openAuthModal('login');
+        return;
+      }
+      state.reviewFormOpen = !state.reviewFormOpen;
+      renderHome();
+    }
+
+    async function submitReview(e) {
+      e.preventDefault();
+      if (!state.currentUser) {
+        showToast('Please login to write a review', 'error');
+        openAuthModal('login');
+        return;
+      }
+      const name = state.currentUser.name;
+      const rating = Number(document.getElementById('rev-rating').value);
+      const comment = document.getElementById('rev-comment').value.trim();
+      if (!comment) return;
+      const review = {
+        id: 'rev-' + Date.now(),
+        name,
+        rating,
+        comment,
+        reply: '',
+        status: 'pending',
+        date: new Date().toISOString().split('T')[0]
+      };
+      await idbPut('reviews', review);
+      state.reviewFormOpen = false;
+      await reloadState();
+      renderHome();
+      showToast('Review submitted! Waiting for admin approval.', 'info');
+    }
+
+    function runLiveSearch(query) {
+      const q = (query || '').toLowerCase().trim();
+      const catMap = Object.fromEntries(state.categories.map(c => [c.id, c.name]));
+      const results = state.products.filter(p =>
+        !q ||
+        p.title.toLowerCase().includes(q) ||
+        (p.subcategory || '').toLowerCase().includes(q) ||
+        (catMap[p.categoryId] || '').toLowerCase().includes(q)
+      );
+      const wrap = document.getElementById('search-results');
+      if (!wrap) return;
+      wrap.className = 'bg-surface rounded-2xl divide-y divide-amber-900/10 shadow-card border border-amber-900/5 overflow-hidden';
+      wrap.innerHTML = results.length
+        ? results.map(p => {
+            const catName = catMap[p.categoryId] || 'General';
+            return `
+              <div onclick="openProductModal('${p.id}')" class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-amber-50/70 cursor-pointer transition">
+                <div class="flex items-center gap-3 min-w-0">
+                  <img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}" class="w-11 h-11 rounded-xl object-cover bg-canvas shrink-0" onerror="this.src='https://placehold.co/100x100/FAF6F0/0F4C5C?text=Item'">
+                  <div class="min-w-0">
+                    <p class="text-sm font-bold text-[#1a1412] truncate">${escapeHtml(p.title)}</p>
+                    <p class="text-xs text-muted truncate">${escapeHtml(catName)}${p.subcategory ? ` • ${escapeHtml(p.subcategory)}` : ''}</p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-3 shrink-0">
+                  <span class="text-sm font-bold text-tealDeep">${formatCurrency(p.price)}</span>
+                  <button onclick="event.stopPropagation(); addToCart('${p.id}')" class="px-3 py-1.5 rounded-xl btn-primary text-white text-xs font-semibold">Add</button>
+                </div>
+              </div>
+            `;
+          }).join('')
+        : `<div class="p-8 text-center text-muted text-sm">No matching products found.</div>`;
+    }
+    async function addToCart(productId) {
+      const product = state.products.find(p => p.id === productId);
+      if (!product) return;
+      const key = String(product.id);
+      const existing = await idbGet('cart', key);
+      if (existing) {
+        existing.qty = Number(existing.qty || 0) + 1;
+        existing.productId = key;
+        await idbPut('cart', existing);
+      } else {
+        await idbPut('cart', {
+          id: key,
+          productId: key,
+          title: product.title,
+          price: Number(product.price),
+          image: product.image,
+          qty: 1
+        });
+      }
+      state.cart = await idbGetAll('cart');
+      updateCartBadge();
+      showToast(`Added "${product.title}" to cart`);
+    }
+
+    async function updateCartQty(productId, delta) {
+      const key = String(productId);
+      const item = await idbGet('cart', key);
+      if (!item) return;
+      item.qty = Number(item.qty || 0) + delta;
+      if (item.qty <= 0) await idbDelete('cart', key);
+      else await idbPut('cart', item);
+      state.cart = await idbGetAll('cart');
+      updateCartBadge();
+      renderCartDrawer();
+    }
+
+    function orderOnWhatsApp() {
+      const { subtotal, delivery, total } = getCartTotals();
+      const orderId = 'WA' + Date.now().toString().slice(-6);
+      const lines = [
+        `*NEW ORDER — ${state.settings.brandName}*`,
+        `Order ID: #${orderId}`,
+        `--------------------------`,
+        ...state.cart.map(i => `• ${i.title} x${i.qty} = ${formatCurrency(i.price * i.qty)}`),
+        `--------------------------`,
+        `Subtotal: ${formatCurrency(subtotal)}`,
+        `Delivery Charges: ${formatCurrency(delivery)}`,
+        `*Main Total: ${formatCurrency(total)}*`,
+        `--------------------------`,
+        state.currentUser ? `Customer: ${state.currentUser.name} (${state.currentUser.mobile})` : `Customer: Guest`
+      ];
+      window.open(`https://wa.me/919059085972?text=${encodeURIComponent(lines.join('\n'))}`, '_blank');
+    }
+
+    function setAdminTab(tab) {
+      state.adminTab = tab;
+      document.querySelectorAll('.admin-tab-btn').forEach(btn => {
+        const isActive = btn.dataset.adminTab === tab;
+        btn.classList.toggle('bg-tealDeep/10', isActive);
+        btn.classList.toggle('text-tealDeep', isActive);
+        btn.classList.toggle('text-muted', !isActive);
+      });
+      renderAdminContent();
+    }
+
+    async function renderAdminContent() {
+      const wrap = document.getElementById('admin-content');
+      if (!wrap) return;
+      const s = state.settings;
+
+      const todayKey = new Date().toISOString().split('T')[0];
+      const vStats = JSON.parse(localStorage.getItem('awrshop_visitor_stats') || '{"total":0,"byDate":{}}');
+      const todayVisitors = Number(vStats.byDate?.[todayKey] || 0);
+      const totalVisitors = Number(vStats.total || 0);
+      const storageMB = await estimateStorageMB();
+
+      const statsRowHtml = `
+        <div class="max-w-4xl grid grid-cols-3 gap-2 sm:gap-4 mb-5">
+          <div class="bg-white rounded-2xl p-3 shadow-card border border-amber-900/10 flex flex-col items-center text-center gap-1.5">
+            <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-tealDeep text-white flex items-center justify-center font-bold text-lg sm:text-xl shadow-md">${todayVisitors}</div>
+            <span class="text-[10px] sm:text-xs font-bold text-tealDeep leading-tight">Visitors Today</span>
+          </div>
+          <div class="bg-white rounded-2xl p-3 shadow-card border border-amber-900/10 flex flex-col items-center text-center gap-1.5">
+            <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-terracotta text-white flex items-center justify-center font-bold text-lg sm:text-xl shadow-md">${totalVisitors}</div>
+            <span class="text-[10px] sm:text-xs font-bold text-terracotta leading-tight">Total Visitors</span>
+          </div>
+          <div class="bg-white rounded-2xl p-3 shadow-card border border-amber-900/10 flex flex-col items-center text-center gap-1.5">
+            <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-sage text-white flex items-center justify-center font-bold text-[11px] sm:text-xs shadow-md px-1 text-center">${storageMB} mb</div>
+            <span class="text-[10px] sm:text-xs font-bold text-sage leading-tight">Storage Used</span>
+          </div>
+        </div>
+      `;
+
+      if (state.adminTab === 'general') {
+        wrap.innerHTML = statsRowHtml + `
+          <form onsubmit="saveGeneralSettings(event)" class="max-w-3xl bg-white rounded-3xl p-5 shadow-card space-y-4">
+            <h3 class="font-display text-2xl font-bold text-tealDeep">General Settings & UPI</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="text-xs font-bold text-tealDeep">Website Heading / Brand Name</label>
+                <input id="adm-brand" value="${escapeHtml(s.brandName)}" class="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+              </div>
+              <div>
+                <label class="text-xs font-bold text-tealDeep">Direct Dialer & WhatsApp (Locked)</label>
+                <input id="adm-wa" value="9059085972" readonly class="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-gray-100 border border-amber-900/15 text-sm text-muted cursor-not-allowed" />
+              </div>
+              <div>
+                <label class="text-xs font-bold text-tealDeep">Delivery Charge (₹)</label>
+                <input id="adm-del" type="number" value="${Number(s.deliveryCharge || 0)}" class="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+              </div>
+              <div>
+                <label class="text-xs font-bold text-tealDeep">Footer Copyright Text</label>
+                <input id="adm-footer" value="${escapeHtml(s.footerText)}" class="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+              </div>
+            </div>
+
+            <!-- Social Media Copy/Paste Links -->
+            <div class="p-4 rounded-2xl bg-canvas space-y-3 border border-amber-900/10">
+              <h4 class="font-bold text-sm text-tealDeep">Social Media Links (Copy & Paste)</h4>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <input id="adm-fb" value="${escapeHtml(s.socials?.facebook || '')}" placeholder="Facebook URL" class="px-3.5 py-2 rounded-xl bg-white border border-amber-900/15 text-sm" />
+                <input id="adm-ig" value="${escapeHtml(s.socials?.instagram || '')}" placeholder="Instagram URL" class="px-3.5 py-2 rounded-xl bg-white border border-amber-900/15 text-sm" />
+                <input id="adm-yt" value="${escapeHtml(s.socials?.youtube || '')}" placeholder="YouTube URL" class="px-3.5 py-2 rounded-xl bg-white border border-amber-900/15 text-sm" />
+              </div>
+            </div>
+
+            <div>
+              <label class="text-xs font-bold text-tealDeep">Brand Tagline</label>
+              <input id="adm-tagline" value="${escapeHtml(s.tagline)}" class="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+            </div>
+
+            <!-- Logo Upload (Compressed File - Gallery & Camera) -->
+            <div class="p-4 rounded-2xl bg-canvas flex flex-wrap items-center gap-4">
+              <img id="adm-logo-preview" src="${s.logo || DEFAULT_LOGO_SVG}" class="w-16 h-16 rounded-xl object-contain bg-white border p-1" />
+              <div class="space-y-1.5">
+                <p class="text-xs font-bold text-tealDeep">Website Logo (Gallery or Camera)</p>
+                <input type="file" accept="image/*" onchange="readImageFile(this, d => { document.getElementById('adm-logo-preview').src = d; state.settings.logo = d; }, { maxDim: 240, quality: 0.55 })" class="text-xs" />
+              </div>
+            </div>
+
+            <!-- UPI Payment Settings -->
+            <div class="p-4 rounded-2xl bg-canvas space-y-3 border border-tealDeep/15">
+              <h4 class="font-bold text-sm text-tealDeep">UPI Scanner Payment Setup</h4>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input id="adm-upi-owner" value="${escapeHtml(s.upiOwnerName)}" placeholder="Owner / Payee Name" class="px-3.5 py-2 rounded-xl bg-white border border-amber-900/15 text-sm" />
+                <input id="adm-upi-id" value="${escapeHtml(s.upiId)}" placeholder="UPI ID (e.g. name@upi)" class="px-3.5 py-2 rounded-xl bg-white border border-amber-900/15 text-sm" />
+              </div>
+              <div class="flex flex-wrap items-center gap-4">
+                <img id="adm-upi-preview" src="${s.upiQrImage || DEFAULT_UPI_QR_SVG}" class="w-24 h-24 rounded-xl object-contain bg-white border p-1" />
+                <div class="space-y-1">
+                  <p class="text-xs font-semibold text-tealDeep">Upload / Capture UPI QR Code Image (Gallery or Camera)</p>
+                  <input type="file" accept="image/*" onchange="readImageFile(this, d => { document.getElementById('adm-upi-preview').src = d; state.settings.upiQrImage = d; }, { maxDim: 420, quality: 0.6 })" class="text-xs" />
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label class="text-xs font-bold text-tealDeep">Change Admin Password (Optional)</label>
+              <input id="adm-new-pass" type="password" placeholder="Leave blank to keep current password" class="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+            </div>
+
+            <button type="submit" class="px-6 py-2.5 rounded-xl btn-primary text-white text-sm font-semibold">Save Settings</button>
+          </form>
+        `;
+      } else if (state.adminTab === 'banners') {
+        const editHero = state.heroSlides.find(h => h.id === state.editingHeroId) || null;
+        wrap.innerHTML = statsRowHtml + `
+          <div class="max-w-3xl space-y-6">
+            <form onsubmit="saveAdminBanner(event)" class="bg-white rounded-3xl p-5 shadow-card space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="font-display text-xl font-bold text-tealDeep">${editHero ? 'Edit / Replace Hero Banner' : 'Add Hero Banner Slide'}</h3>
+                ${editHero ? `<button type="button" onclick="state.editingHeroId=null; renderAdminContent();" class="text-xs text-muted underline">Cancel Edit</button>` : ''}
+              </div>
+              <input id="hero-link" value="${escapeHtml(editHero?.linkUrl || '')}" placeholder="Redirect Link URL on click (https://...)" class="w-full px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+              <input id="hero-img" value="${escapeHtml(editHero?.image || '')}" placeholder="Image URL (or upload/replace below)" class="w-full px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <input type="file" accept="image/*" onchange="readImageFile(this, d => document.getElementById('hero-img').value = d, { maxDim: 900, quality: 0.62 })" class="text-xs" />
+                <button type="submit" class="px-5 py-2 rounded-xl btn-primary text-white text-xs font-semibold">${editHero ? 'Update Banner' : 'Add Slide'}</button>
+              </div>
+            </form>
+            <div class="space-y-3">
+              ${state.heroSlides.map((h, idx) => `
+                <div class="bg-white rounded-2xl p-3 shadow-card flex items-center gap-3">
+                  <img src="${escapeHtml(h.image)}" class="w-24 h-14 rounded-xl object-cover bg-canvas shrink-0" />
+                  <div class="flex-1 min-w-0">
+                    <h4 class="font-bold text-xs text-tealDeep truncate">Banner #${idx + 1}</h4>
+                    <p class="text-[11px] text-muted truncate">${escapeHtml(h.linkUrl || 'No redirect link set')}</p>
+                  </div>
+                  <div class="flex items-center gap-1">
+                    <button onclick="moveAdminItem('heroSlides', '${h.id}', -1)" class="p-1.5 text-tealDeep hover:bg-canvas rounded-lg" title="Move Up"><i class="fa-solid fa-arrow-up text-xs"></i></button>
+                    <button onclick="moveAdminItem('heroSlides', '${h.id}', 1)" class="p-1.5 text-tealDeep hover:bg-canvas rounded-lg" title="Move Down"><i class="fa-solid fa-arrow-down text-xs"></i></button>
+                    <button onclick="state.editingHeroId='${h.id}'; renderAdminContent();" class="p-1.5 text-tealDeep hover:bg-canvas rounded-lg" title="Edit / Replace"><i class="fa-solid fa-pen text-xs"></i></button>
+                    <button onclick="deleteAdminItem('heroSlides', '${h.id}')" class="p-1.5 text-terracotta hover:bg-red-50 rounded-lg" title="Delete"><i class="fa-solid fa-trash text-xs"></i></button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      } else if (state.adminTab === 'categories') {
+        const editCat = state.categories.find(c => c.id === state.editingCategoryId) || null;
+        wrap.innerHTML = statsRowHtml + `
+          <div class="max-w-3xl space-y-6">
+            <!-- Category Form -->
+            <form onsubmit="saveAdminCategory(event)" class="bg-white rounded-3xl p-5 shadow-card space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="font-display text-xl font-bold text-tealDeep">${editCat ? 'Edit Category' : 'Add Category'}</h3>
+                ${editCat ? `<button type="button" onclick="state.editingCategoryId=null; renderAdminContent();" class="text-xs text-muted underline">Cancel Edit</button>` : ''}
+              </div>
+              <input id="cat-name" required value="${escapeHtml(editCat?.name || '')}" placeholder="Category Name" class="w-full px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+              <input id="cat-img-url" value="${escapeHtml(editCat?.image || '')}" placeholder="Image URL (or choose file below)" class="w-full px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <input type="file" accept="image/*" onchange="readImageFile(this, d => document.getElementById('cat-img-url').value = d, { maxDim: 400, quality: 0.55 })" class="text-xs" />
+                <button type="submit" class="px-5 py-2 rounded-xl btn-primary text-white text-xs font-semibold">${editCat ? 'Update Category' : 'Add Category'}</button>
+              </div>
+            </form>
+
+            <!-- Separate Sub-category Form with Category Dropdown -->
+            <form onsubmit="addAdminSubcategory(event)" class="bg-white rounded-3xl p-5 shadow-card space-y-3 border border-tealDeep/10">
+              <h3 class="font-display text-lg font-bold text-tealDeep">Add Sub-Category</h3>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <select id="sub-parent-cat" required class="px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm">
+                  ${state.categories.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}
+                </select>
+                <input id="sub-new-name" required placeholder="New Sub-category Name" class="px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+              </div>
+              <button type="submit" class="px-5 py-2 rounded-xl btn-accent text-white text-xs font-semibold">Add Sub-Category</button>
+            </form>
+
+            <div class="space-y-3">
+              ${state.categories.map(c => `
+                <div class="bg-white rounded-2xl p-3.5 shadow-card space-y-2">
+                  <div class="flex items-center gap-3">
+                    <img src="${escapeHtml(c.image)}" class="w-14 h-14 rounded-xl object-cover bg-canvas shrink-0" />
+                    <div class="flex-1 min-w-0">
+                      <h4 class="font-bold text-sm text-tealDeep truncate">${escapeHtml(c.name)}</h4>
+                      <p class="text-[11px] text-muted truncate">${(c.subcategories || []).length} sub-categories</p>
+                    </div>
+                    <div class="flex items-center gap-1">
+                      <button onclick="moveAdminItem('categories', '${c.id}', -1)" class="p-1.5 text-tealDeep hover:bg-canvas rounded-lg" title="Move Up"><i class="fa-solid fa-arrow-up text-xs"></i></button>
+                      <button onclick="moveAdminItem('categories', '${c.id}', 1)" class="p-1.5 text-tealDeep hover:bg-canvas rounded-lg" title="Move Down"><i class="fa-solid fa-arrow-down text-xs"></i></button>
+                      <button onclick="state.editingCategoryId='${c.id}'; renderAdminContent();" class="p-1.5 text-tealDeep hover:bg-canvas rounded-lg" title="Edit"><i class="fa-solid fa-pen text-xs"></i></button>
+                      <button onclick="deleteAdminItem('categories', '${c.id}')" class="p-1.5 text-terracotta hover:bg-red-50 rounded-lg" title="Delete"><i class="fa-solid fa-trash text-xs"></i></button>
+                    </div>
+                  </div>
+                  ${(c.subcategories || []).length ? `
+                    <div class="flex flex-wrap gap-1.5 pt-1 border-t border-amber-900/5">
+                      ${c.subcategories.map((sub, si) => `
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-canvas text-[11px] font-semibold text-tealDeep">
+                          ${escapeHtml(sub)}
+                          <button onclick="moveSubcategory('${c.id}', ${si}, -1)" class="hover:text-terracotta" title="Move Left"><i class="fa-solid fa-arrow-left text-[9px]"></i></button>
+                          <button onclick="moveSubcategory('${c.id}', ${si}, 1)" class="hover:text-terracotta" title="Move Right"><i class="fa-solid fa-arrow-right text-[9px]"></i></button>
+                          <button onclick="deleteSubcategory('${c.id}', ${si})" class="text-terracotta hover:opacity-75" title="Remove"><i class="fa-solid fa-xmark text-[10px]"></i></button>
+                        </span>
+                      `).join('')}
+                    </div>
+                  ` : ''}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      } else if (state.adminTab === 'products') {
+        const editProd = state.products.find(p => p.id === state.editingProductId) || null;
+        const selectedCatId = editProd?.categoryId || state.categories[0]?.id || '';
+        const selectedCatObj = state.categories.find(c => c.id === selectedCatId);
+        const subOptions = selectedCatObj?.subcategories || [];
+        const imgList = [
+          editProd?.image || '',
+          editProd?.images?.[1] || '',
+          editProd?.images?.[2] || ''
+        ];
+        wrap.innerHTML = statsRowHtml + `
+          <div class="max-w-4xl space-y-6">
+            <form onsubmit="saveAdminProduct(event)" class="bg-white rounded-3xl p-5 shadow-card space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="font-display text-xl font-bold text-tealDeep">${editProd ? 'Edit Product' : 'Add New Product'}</h3>
+                ${editProd ? `<button type="button" onclick="state.editingProductId=null; renderAdminContent();" class="text-xs text-muted underline">Cancel Edit</button>` : ''}
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input id="prd-title" required value="${escapeHtml(editProd?.title || '')}" placeholder="Product Title" class="px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+                <select id="prd-cat" onchange="updateProductSubcategoryOptions(this.value)" class="px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm">
+                  ${state.categories.map(c => `<option value="${c.id}" ${selectedCatId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+                </select>
+                <select id="prd-sub" class="px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm">
+                  <option value="">Select Sub-category</option>
+                  ${subOptions.map(sub => `<option value="${escapeHtml(sub)}" ${editProd?.subcategory === sub ? 'selected' : ''}>${escapeHtml(sub)}</option>`).join('')}
+                </select>
+                <input id="prd-qty" value="${escapeHtml(editProd?.quantity || '250 gms')}" placeholder="Quantity (e.g. 250 gms)" class="px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+                <div class="grid grid-cols-2 gap-2">
+                  <input id="prd-price" type="number" required value="${editProd?.price || ''}" placeholder="Price ₹" class="px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+                  <input id="prd-orig" type="number" value="${editProd?.originalPrice || ''}" placeholder="MRP ₹" class="px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+                </div>
+              </div>
+              <input id="prd-desc" value="${escapeHtml(editProd?.description || '')}" placeholder="Short description" class="w-full px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm" />
+
+              <!-- Up to 3 Product Images (Gallery or Camera) -->
+              <div class="p-3.5 rounded-2xl bg-canvas space-y-2.5 border border-amber-900/10">
+                <p class="text-xs font-bold text-tealDeep">Product Images (Up to 3 — Gallery or Camera)</p>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  ${[1, 2, 3].map(n => `
+                    <div class="space-y-1.5 bg-white p-2.5 rounded-xl border border-amber-900/10">
+                      <input id="prd-img-${n}" value="${escapeHtml(imgList[n - 1] || '')}" placeholder="Image ${n} URL" class="w-full px-2.5 py-1.5 rounded-lg bg-canvas border border-amber-900/15 text-xs" />
+                      <input type="file" accept="image/*" onchange="readImageFile(this, d => document.getElementById('prd-img-${n}').value = d, { maxDim: 560, quality: 0.6 })" class="text-[10px] w-full" />
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="flex justify-end">
+                <button type="submit" class="px-5 py-2 rounded-xl btn-primary text-white text-xs font-semibold">${editProd ? 'Update Product' : 'Add Product'}</button>
+              </div>
+            </form>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              ${state.products.map(p => `
+                <div class="bg-white rounded-2xl p-3 shadow-card flex items-center gap-3">
+                  <img src="${escapeHtml(p.image)}" class="w-14 h-14 rounded-xl object-contain bg-canvas p-0.5" />
+                  <div class="flex-1 min-w-0">
+                    <h4 class="font-bold text-sm text-ink truncate">${escapeHtml(p.title)}</h4>
+                    <p class="text-xs text-tealDeep font-semibold">${formatCurrency(p.price)} • <span class="text-muted font-normal">${escapeHtml(p.quantity || '')}</span></p>
+                  </div>
+                  <button onclick="state.editingProductId='${p.id}'; renderAdminContent();" class="p-2 text-tealDeep hover:bg-canvas rounded-lg" title="Edit"><i class="fa-solid fa-pen text-xs"></i></button>
+                  <button onclick="deleteAdminItem('products', '${p.id}')" class="p-2 text-terracotta hover:bg-red-50 rounded-lg" title="Delete"><i class="fa-solid fa-trash text-xs"></i></button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      } else if (state.adminTab === 'reviews') {
+        const list = state.allReviews || state.reviews;
+        wrap.innerHTML = statsRowHtml + `
+          <div class="max-w-3xl space-y-4">
+            <h3 class="font-display text-2xl font-bold text-tealDeep">Moderate Customer Reviews (${list.length})</h3>
+            ${list.map(r => {
+              const status = r.status || 'approved';
+              return `
+                <div class="bg-white rounded-2xl p-4 shadow-card space-y-3 border border-amber-900/10">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span class="font-bold text-sm text-tealDeep">${escapeHtml(r.name)}</span>
+                      <span class="text-saffron text-xs ml-1">${'★'.repeat(r.rating)}</span>
+                      <span class="ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold ${status === 'approved' ? 'bg-sage/15 text-sage' : 'bg-saffron/25 text-amber-900'}">${status.toUpperCase()}</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                      ${status !== 'approved' ? `<button onclick="approveAdminReview('${r.id}')" class="px-2.5 py-1 rounded-lg bg-sage text-white text-xs font-semibold">Approve</button>` : ''}
+                      <button onclick="editAdminReview('${r.id}')" class="px-2.5 py-1 rounded-lg bg-canvas text-tealDeep text-xs font-semibold border border-amber-900/15">Edit</button>
+                      <button onclick="replyAdminReview('${r.id}')" class="px-2.5 py-1 rounded-lg bg-tealDeep text-white text-xs font-semibold">Reply</button>
+                      <button onclick="deleteAdminItem('reviews', '${r.id}')" class="p-1.5 text-terracotta hover:bg-red-50 rounded-lg"><i class="fa-solid fa-trash text-xs"></i></button>
+                    </div>
+                  </div>
+                  <p id="rev-text-${r.id}" class="text-xs text-ink/85">${escapeHtml(r.comment)}</p>
+                  <div id="rev-edit-box-${r.id}" class="hidden space-y-2">
+                    <input id="rev-edit-input-${r.id}" value="${escapeHtml(r.comment)}" class="w-full px-3 py-1.5 rounded-xl bg-canvas border border-amber-900/15 text-xs" />
+                    <button onclick="saveAdminReviewEdit('${r.id}')" class="px-3 py-1 rounded-lg btn-primary text-white text-xs font-semibold">Save Review</button>
+                  </div>
+                  <div id="rev-reply-box-${r.id}" class="hidden space-y-2">
+                    <input id="rev-reply-input-${r.id}" value="${escapeHtml(r.reply || '')}" placeholder="Write admin reply..." class="w-full px-3 py-1.5 rounded-xl bg-canvas border border-amber-900/15 text-xs" />
+                    <button onclick="saveAdminReviewReply('${r.id}')" class="px-3 py-1 rounded-lg btn-accent text-white text-xs font-semibold">Save Reply</button>
+                  </div>
+                  ${r.reply ? `<p class="text-[11px] text-tealDeep bg-canvas px-3 py-1.5 rounded-xl"><strong>Reply:</strong> ${escapeHtml(r.reply)}</p>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      } else if (state.adminTab === 'orders') {
+        const orders = (await idbGetAll('orders')).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        wrap.innerHTML = statsRowHtml + `
+          <div class="max-w-4xl space-y-4">
+            <h3 class="font-display text-2xl font-bold text-tealDeep">Customer Orders (${orders.length})</h3>
+            ${orders.length ? orders.map(o => `
+              <div class="bg-white rounded-2xl p-4 shadow-card space-y-2 border border-amber-900/10">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span class="font-bold text-sm text-tealDeep">#${escapeHtml(o.id)}</span>
+                    <span class="text-xs text-muted ml-2">${escapeHtml(o.customerName || 'Guest')}</span>
+                  </div>
+                  <select onchange="updateOrderStatus('${o.id}', this.value)" class="px-2.5 py-1 rounded-lg bg-canvas border border-amber-900/15 text-xs font-semibold">
+                    ${['Pending', 'Confirmed', 'Shipped', 'Delivered', 'Cancelled'].map(st => `<option value="${st}" ${o.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+                  </select>
+                </div>
+                <p class="text-xs text-ink/80">Total: <strong>${formatCurrency(o.total)}</strong> • Payment: ${escapeHtml(o.paymentMethod || 'COD')}</p>
+              </div>
+            `).join('') : `<div class="bg-white rounded-2xl p-8 text-center text-muted text-sm shadow-card">No orders yet.</div>`}
+          </div>
+        `;
+      } else if (state.adminTab === 'pages') {
+        const pages = s.pages || SEED_SETTINGS.pages;
+        wrap.innerHTML = statsRowHtml + `
+          <form onsubmit="saveAdminPages(event)" class="max-w-3xl bg-white rounded-3xl p-5 shadow-card space-y-4">
+            <h3 class="font-display text-2xl font-bold text-tealDeep">Edit Store Pages</h3>
+            <div class="space-y-1.5">
+              <label class="text-xs font-bold text-tealDeep">About Us</label>
+              <textarea id="page-about-content" rows="4" class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm leading-relaxed">${escapeHtml(pages.about?.content || '')}</textarea>
+            </div>
+            <div class="space-y-1.5">
+              <label class="text-xs font-bold text-tealDeep">Terms &amp; Policies</label>
+              <textarea id="page-terms-content" rows="5" class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm leading-relaxed">${escapeHtml(pages.terms?.content || '')}</textarea>
+            </div>
+            <div class="space-y-1.5">
+              <label class="text-xs font-bold text-tealDeep">Contact Us</label>
+              <textarea id="page-contact-content" rows="4" class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm leading-relaxed">${escapeHtml(pages.contact?.content || '')}</textarea>
+            </div>
+            <button type="submit" class="px-6 py-2.5 rounded-xl btn-primary text-white text-sm font-semibold">Save Pages</button>
+          </form>
+        `;
+      }
+    }
+
+    async function saveAdminPages(e) {
+      e.preventDefault();
+      state.settings.pages = {
+        about: { title: 'About Us', content: document.getElementById('page-about-content').value },
+        terms: { title: 'Terms & Policies', content: document.getElementById('page-terms-content').value },
+        contact: { title: 'Contact Us', content: document.getElementById('page-contact-content').value }
+      };
+      await idbPut('settings', state.settings);
+      showToast('Store pages updated!');
+    }
+
+    async function saveGeneralSettings(e) {
+      e.preventDefault();
+      state.settings.brandName = document.getElementById('adm-brand').value.trim();
+      state.settings.whatsappNumber = '9059085972';
+      state.settings.dialerNumber = '9059085972';
+      state.settings.deliveryCharge = Number(document.getElementById('adm-del').value || 0);
+      state.settings.footerText = document.getElementById('adm-footer').value.trim();
+      state.settings.tagline = document.getElementById('adm-tagline').value.trim();
+      state.settings.upiOwnerName = document.getElementById('adm-upi-owner').value.trim();
+      state.settings.upiId = document.getElementById('adm-upi-id').value.trim();
+      state.settings.socials = {
+        dialer: 'tel:9059085972',
+        facebook: document.getElementById('adm-fb').value.trim() || 'https://facebook.com',
+        instagram: document.getElementById('adm-ig').value.trim() || 'https://instagram.com',
+        youtube: document.getElementById('adm-yt').value.trim() || 'https://youtube.com'
+      };
+
+      const newPass = document.getElementById('adm-new-pass').value;
+      if (newPass) {
+        state.settings.adminPasswordHash = await sha256(newPass);
+      }
+
+      await idbPut('settings', state.settings);
+      renderBranding();
+      showToast('Settings saved successfully!');
+    }
+
+    async function saveAdminCategory(e) {
+      e.preventDefault();
+      const existing = state.categories.find(c => c.id === state.editingCategoryId);
+      const cat = {
+        id: existing ? existing.id : 'cat-' + Date.now(),
+        name: document.getElementById('cat-name').value.trim(),
+        subcategories: existing ? (existing.subcategories || []) : [],
+        order: existing ? (existing.order ?? 0) : state.categories.length,
+        image: document.getElementById('cat-img-url').value.trim() || existing?.image || 'https://placehold.co/300x300/FAF6F0/0F4C5C?text=Category'
+      };
+      await idbPut('categories', cat);
+      state.editingCategoryId = null;
+      await reloadState();
+      renderAdminContent();
+      showToast(existing ? 'Category updated!' : 'Category added!');
+    }
+
+    async function addAdminSubcategory(e) {
+      e.preventDefault();
+      const catId = document.getElementById('sub-parent-cat').value;
+      const subName = document.getElementById('sub-new-name').value.trim();
+      const cat = state.categories.find(c => c.id === catId);
+      if (!cat || !subName) return;
+      cat.subcategories = [...(cat.subcategories || []), subName];
+      await idbPut('categories', cat);
+      await reloadState();
+      renderAdminContent();
+      showToast(`Added "${subName}" to ${cat.name}`);
+    }
+
+    async function moveSubcategory(catId, idx, dir) {
+      const cat = state.categories.find(c => c.id === catId);
+      if (!cat || !cat.subcategories) return;
+      const target = idx + dir;
+      if (target < 0 || target >= cat.subcategories.length) return;
+      [cat.subcategories[idx], cat.subcategories[target]] = [cat.subcategories[target], cat.subcategories[idx]];
+      await idbPut('categories', cat);
+      await reloadState();
+      renderAdminContent();
+    }
+
+    async function deleteSubcategory(catId, idx) {
+      const cat = state.categories.find(c => c.id === catId);
+      if (!cat || !cat.subcategories) return;
+      cat.subcategories.splice(idx, 1);
+      await idbPut('categories', cat);
+      await reloadState();
+      renderAdminContent();
+      showToast('Sub-category removed', 'info');
+    }
+
+    async function saveAdminBanner(e) {
+      e.preventDefault();
+      const existing = state.heroSlides.find(h => h.id === state.editingHeroId);
+      const slide = {
+        id: existing ? existing.id : 'hero-' + Date.now(),
+        title: existing?.title || '',
+        subtitle: existing?.subtitle || '',
+        cta: '',
+        linkUrl: document.getElementById('hero-link').value.trim(),
+        order: existing ? (existing.order ?? 0) : state.heroSlides.length,
+        image: document.getElementById('hero-img').value.trim() || existing?.image || 'https://placehold.co/1200x450/0F4C5C/FFFFFF?text=AwrShop'
+      };
+      await idbPut('heroSlides', slide);
+      state.editingHeroId = null;
+      await reloadState();
+      renderAdminContent();
+      showToast(existing ? 'Banner updated!' : 'Banner added!');
+    }
+
+    async function moveAdminItem(storeName, id, dir) {
+      const list = storeName === 'heroSlides' ? [...state.heroSlides] : [...state.categories];
+      const idx = list.findIndex(x => x.id === id);
+      const target = idx + dir;
+      if (idx < 0 || target < 0 || target >= list.length) return;
+      [list[idx], list[target]] = [list[target], list[idx]];
+      for (let i = 0; i < list.length; i++) {
+        list[i].order = i;
+        await idbPut(storeName, list[i]);
+      }
+      await reloadState();
+      renderAdminContent();
+    }
+
+    async function saveAdminProduct(e) {
+      e.preventDefault();
+      const existing = state.products.find(p => p.id === state.editingProductId);
+      const imgs = [
+        document.getElementById('prd-img-1')?.value.trim() || '',
+        document.getElementById('prd-img-2')?.value.trim() || '',
+        document.getElementById('prd-img-3')?.value.trim() || ''
+      ].filter(Boolean);
+      const primaryImg = imgs[0] || existing?.image || 'https://placehold.co/400x400/FAF6F0/0F4C5C?text=Product';
+      const prod = {
+        id: existing ? existing.id : 'p-' + Date.now(),
+        title: document.getElementById('prd-title').value.trim(),
+        categoryId: document.getElementById('prd-cat').value,
+        subcategory: document.getElementById('prd-sub').value.trim(),
+        quantity: document.getElementById('prd-qty').value.trim() || '250 gms',
+        price: Number(document.getElementById('prd-price').value),
+        originalPrice: Number(document.getElementById('prd-orig').value || 0),
+        description: document.getElementById('prd-desc').value.trim(),
+        image: primaryImg,
+        images: imgs.length ? imgs : [primaryImg],
+        inStock: true
+      };
+      await idbPut('products', prod);
+      state.editingProductId = null;
+      await reloadState();
+      renderAdminContent();
+      showToast(existing ? 'Product updated!' : 'Product added!');
+    }
+
+    function updateProductSubcategoryOptions(catId) {
+      const cat = state.categories.find(c => c.id === catId);
+      const subSel = document.getElementById('prd-sub');
+      if (!subSel) return;
+      const subs = cat?.subcategories || [];
+      subSel.innerHTML = `<option value="">Select Sub-category</option>` +
+        subs.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+    }
+
+    async function approveAdminReview(id) {
+      const rev = await idbGet('reviews', id);
+      if (!rev) return;
+      rev.status = 'approved';
+      await idbPut('reviews', rev);
+      await reloadState();
+      renderAdminContent();
+      showToast('Review approved and published!');
+    }
+
+    function editAdminReview(id) {
+      document.getElementById(`rev-edit-box-${id}`)?.classList.toggle('hidden');
+    }
+
+    async function saveAdminReviewEdit(id) {
+      const rev = await idbGet('reviews', id);
+      const val = document.getElementById(`rev-edit-input-${id}`)?.value.trim();
+      if (!rev || !val) return;
+      rev.comment = val;
+      await idbPut('reviews', rev);
+      await reloadState();
+      renderAdminContent();
+      showToast('Review updated!');
+    }
+
+    function replyAdminReview(id) {
+      document.getElementById(`rev-reply-box-${id}`)?.classList.toggle('hidden');
+    }
+
+    async function saveAdminReviewReply(id) {
+      const rev = await idbGet('reviews', id);
+      const val = document.getElementById(`rev-reply-input-${id}`)?.value.trim() || '';
+      if (!rev) return;
+      rev.reply = val;
+      await idbPut('reviews', rev);
+      await reloadState();
+      renderAdminContent();
+      showToast('Reply saved!');
+    }
+
+    async function addAdminCategory(e) {
+      e.preventDefault();
+      const cat = {
+        id: 'cat-' + Date.now(),
+        name: document.getElementById('cat-name').value.trim(),
+        subcategories: document.getElementById('cat-subs').value.split(',').map(x => x.trim()).filter(Boolean),
+        image: document.getElementById('cat-img-url').value.trim() || 'https://placehold.co/300x300/FAF6F0/0F4C5C?text=Category'
+      };
+      await idbPut('categories', cat);
+      await reloadState();
+      renderAdminContent();
+      showToast('Category added!');
+    }
+
+    async function addAdminProduct(e) {
+      e.preventDefault();
+      const prod = {
+        id: 'p-' + Date.now(),
+        title: document.getElementById('prd-title').value.trim(),
+        categoryId: document.getElementById('prd-cat').value,
+        subcategory: document.getElementById('prd-sub').value.trim(),
+        price: Number(document.getElementById('prd-price').value),
+        originalPrice: Number(document.getElementById('prd-orig').value || 0),
+        description: document.getElementById('prd-desc').value.trim(),
+        image: document.getElementById('prd-img').value.trim() || 'https://placehold.co/400x400/FAF6F0/0F4C5C?text=Product',
+        inStock: true
+      };
+      await idbPut('products', prod);
+      await reloadState();
+      renderAdminContent();
+      showToast('Product added!');
+    }
+
+    async function addAdminBanner(e) {
+      e.preventDefault();
+      const slide = {
+        id: 'hero-' + Date.now(),
+        title: document.getElementById('hero-title').value.trim(),
+        subtitle: document.getElementById('hero-sub').value.trim(),
+        cta: 'Shop Now',
+        image: document.getElementById('hero-img').value.trim() || 'https://placehold.co/1200x450/0F4C5C/FFFFFF?text=AwrShop'
+      };
+      await idbPut('heroSlides', slide);
+      await reloadState();
+      renderAdminContent();
+      showToast('Hero slide added!');
+    }
+
+    async function deleteAdminItem(storeName, id) {
+      await idbDelete(storeName, id);
+      await reloadState();
+      renderAdminContent();
+      showToast('Item deleted', 'info');
+    }
+
+    async function updateOrderStatus(orderId, status) {
+      const order = await idbGet('orders', orderId);
+      if (!order) return;
+      order.status = status;
+      await idbPut('orders', order);
+      showToast(`Order #${orderId} updated to ${status}`);
+    }
+
+    // Boot App
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>

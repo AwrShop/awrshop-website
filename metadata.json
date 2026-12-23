@@ -1,0 +1,6 @@
+{
+  "name": "AwrShop — Artisan Marketplace",
+  "description": "Painterly artisan e-commerce storefront with desktop top navigation, mobile bottom bar, KB-compressed media, exact storage tracking, rich product sharing cards, and free Netlify + GitHub JSON database sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
