@@ -1,5 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import {
+  createUserWithEmailAndPassword,
   getAuth,
   signInWithEmailAndPassword,
   signOut,
@@ -33,6 +34,7 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
 export const ADMIN_EMAIL = 'vivibazar23@gmail.com';
+export const CUSTOMER_EMAIL_DOMAIN = 'customer.awrshop.vercel.app';
 export const SITE_SETTINGS_DOC_ID = 'main';
 
 export enum OperationType {
@@ -121,6 +123,164 @@ export async function signInAdminWithPassword(password: string): Promise<{
 
 export async function signOutFirebase(): Promise<void> {
   await signOut(auth);
+}
+
+export function normalizeMobileKey(mobile: string): string {
+  return String(mobile || '').replace(/\D/g, '').slice(0, 24);
+}
+
+export function customerEmailFromMobile(mobile: string): string {
+  return `${normalizeMobileKey(mobile)}@${CUSTOMER_EMAIL_DOMAIN}`;
+}
+
+export function isCustomerAuthUser(user: User | null): boolean {
+  return Boolean(
+    user?.email &&
+      user.email.toLowerCase().endsWith(`@${CUSTOMER_EMAIL_DOMAIN}`)
+  );
+}
+
+export function extractMobileFromCustomerEmail(
+  email: string | null | undefined
+): string {
+  if (!email) return '';
+  const lower = email.toLowerCase();
+  if (!lower.endsWith(`@${CUSTOMER_EMAIL_DOMAIN}`)) return '';
+  return normalizeMobileKey(lower.split('@')[0]);
+}
+
+export async function fetchCloudUserProfile(
+  mobile: string
+): Promise<UserRecord | null> {
+  const cleanMobile = normalizeMobileKey(mobile);
+  if (cleanMobile.length < 6) return null;
+  try {
+    const snap = await getDoc(doc(db, 'users', cleanMobile));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    return {
+      id: snap.id,
+      authUid: d.authUid ? String(d.authUid) : undefined,
+      name: String(d.name || 'Customer'),
+      mobile: String(d.mobile || snap.id),
+      address: d.address ? String(d.address) : '',
+      createdAt: d.createdAt ? String(d.createdAt) : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function registerCustomerAccount(
+  name: string,
+  mobile: string,
+  password: string,
+  address = ''
+): Promise<UserRecord> {
+  const cleanMobile = normalizeMobileKey(mobile);
+  if (cleanMobile.length < 6) {
+    throw new Error('Please enter a valid mobile number (at least 6 digits).');
+  }
+  const cleanName = clampStr(name.trim() || 'Customer', 100);
+  const cleanAddr = clampStr(address.trim(), 400);
+  const email = customerEmailFromMobile(cleanMobile);
+  const cred = await createUserWithEmailAndPassword(auth, email, password);
+  const nowIso = new Date().toISOString();
+  const payload = {
+    id: cleanMobile,
+    authUid: cred.user.uid,
+    name: cleanName,
+    mobile: cleanMobile,
+    address: cleanAddr,
+    createdAt: nowIso,
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'users', cleanMobile), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `users/${cleanMobile}`);
+  }
+  return {
+    id: cleanMobile,
+    authUid: cred.user.uid,
+    name: cleanName,
+    mobile: cleanMobile,
+    address: cleanAddr,
+    createdAt: nowIso,
+  };
+}
+
+export async function signInCustomerAccount(
+  mobile: string,
+  password: string
+): Promise<UserRecord> {
+  const cleanMobile = normalizeMobileKey(mobile);
+  if (cleanMobile.length < 6) {
+    throw new Error('Please enter a valid mobile number.');
+  }
+  const email = customerEmailFromMobile(cleanMobile);
+  const cred = await signInWithEmailAndPassword(auth, email, password);
+  const existing = await fetchCloudUserProfile(cleanMobile);
+  if (existing) {
+    if (existing.authUid !== cred.user.uid) {
+      await updateDoc(doc(db, 'users', cleanMobile), {
+        authUid: cred.user.uid,
+        updatedAt: serverTimestamp(),
+      }).catch(() => undefined);
+    }
+    return { ...existing, authUid: cred.user.uid };
+  }
+  // Ensure a profile doc exists in Firestore so Admin sees the user in Excel
+  const nowIso = new Date().toISOString();
+  const fallback: UserRecord = {
+    id: cleanMobile,
+    authUid: cred.user.uid,
+    name: cred.user.displayName || 'Customer',
+    mobile: cleanMobile,
+    address: '',
+    createdAt: nowIso,
+  };
+  await setDoc(doc(db, 'users', cleanMobile), {
+    ...fallback,
+    updatedAt: serverTimestamp(),
+  }).catch(() => undefined);
+  return fallback;
+}
+
+export async function saveCloudUserAddress(
+  mobile: string,
+  name: string,
+  address: string
+): Promise<void> {
+  const cleanMobile = normalizeMobileKey(mobile);
+  const uid = auth.currentUser?.uid;
+  if (cleanMobile.length < 6 || !uid) return;
+  const cleanName = clampStr(name.trim() || 'Customer', 100);
+  const cleanAddr = clampStr(address.trim(), 400);
+  const ref = doc(db, 'users', cleanMobile);
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        name: cleanName,
+        address: cleanAddr,
+        authUid: uid,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        id: cleanMobile,
+        authUid: uid,
+        name: cleanName,
+        mobile: cleanMobile,
+        address: cleanAddr,
+        createdAt: new Date().toISOString(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${cleanMobile}`);
+  }
 }
 
 async function testConnection() {
@@ -391,21 +551,32 @@ export async function saveCloudReviewSubmission(rev: Review): Promise<void> {
 }
 
 export async function saveCloudUser(user: UserRecord): Promise<void> {
-  const cleanMobile = String(user.mobile || user.id || '').replace(/\D/g, '').slice(0, 24);
-  if (cleanMobile.length < 6) return;
-  const payload = {
-    id: cleanMobile,
-    name: clampStr((user.name || 'Customer').trim(), 100),
-    mobile: cleanMobile,
-    passwordHash: clampStr(user.passwordHash, 256),
-    address: clampStr((user.address || '').trim(), 400),
-    createdAt: clampStr(user.createdAt || new Date().toISOString(), 40),
-    updatedAt: serverTimestamp(),
-  };
+  const cleanMobile = normalizeMobileKey(user.mobile || user.id);
+  const uid = user.authUid || auth.currentUser?.uid;
+  if (cleanMobile.length < 6 || !uid) return;
+  const ref = doc(db, 'users', cleanMobile);
   try {
-    await setDoc(doc(db, 'users', cleanMobile), payload);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        authUid: uid,
+        name: clampStr((user.name || 'Customer').trim(), 100),
+        address: clampStr((user.address || '').trim(), 400),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        id: cleanMobile,
+        authUid: uid,
+        name: clampStr((user.name || 'Customer').trim(), 100),
+        mobile: cleanMobile,
+        address: clampStr((user.address || '').trim(), 400),
+        createdAt: clampStr(user.createdAt || new Date().toISOString(), 40),
+        updatedAt: serverTimestamp(),
+      });
+    }
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `users/${cleanMobile}`);
+    handleFirestoreError(error, OperationType.WRITE, `users/${cleanMobile}`);
   }
 }
 
@@ -458,7 +629,8 @@ export async function saveCloudOrder(order: Order): Promise<void> {
     image: clampStr(item.image, 120000),
     qty: Math.max(1, Math.min(999, Math.round(Number(item.qty || 1)))),
   }));
-  const payload = {
+  const currentUid = order.userUid || auth.currentUser?.uid;
+  const payload: Record<string, unknown> = {
     id,
     userMobile: clampStr((order.userMobile || order.mobile || '').trim(), 24),
     customerName: clampStr(order.customerName.trim() || 'Customer', 100),
@@ -472,6 +644,9 @@ export async function saveCloudOrder(order: Order): Promise<void> {
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
+  if (currentUid) {
+    payload.userUid = clampStr(currentUid, 128);
+  }
   try {
     const batch = writeBatch(db);
     batch.set(doc(db, 'orders', id), payload);

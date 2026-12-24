@@ -47,6 +47,8 @@ export function AuthModal({
   const [savingAddr, setSavingAddr] = useState(false);
   const [adminPass, setAdminPass] = useState('');
   const [adminError, setAdminError] = useState('');
+  const [userError, setUserError] = useState('');
+  const [userBusy, setUserBusy] = useState(false);
   const [showLoginPass, setShowLoginPass] = useState(false);
   const [showRegPass, setShowRegPass] = useState(false);
   const [showAdminPass, setShowAdminPass] = useState(false);
@@ -102,6 +104,7 @@ export function AuthModal({
             onClick={() => {
               setTab('login');
               setAdminError('');
+              setUserError('');
             }}
             className={`py-3 transition cursor-pointer ${
               tab === 'login'
@@ -116,6 +119,7 @@ export function AuthModal({
             onClick={() => {
               setTab('register');
               setAdminError('');
+              setUserError('');
             }}
             className={`py-3 transition cursor-pointer ${
               tab === 'register'
@@ -130,6 +134,7 @@ export function AuthModal({
             onClick={() => {
               setTab('admin');
               setAdminError('');
+              setUserError('');
             }}
             className={`py-3 transition cursor-pointer ${
               tab === 'admin'
@@ -228,8 +233,20 @@ export function AuthModal({
                 autoComplete="on"
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  await onUserLogin(loginMobile, loginPass);
-                  setLoginPass('');
+                  setUserError('');
+                  setUserBusy(true);
+                  try {
+                    await onUserLogin(loginMobile, loginPass);
+                    setLoginPass('');
+                  } catch (err) {
+                    setUserError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Could not sign in. Please try again.'
+                    );
+                  } finally {
+                    setUserBusy(false);
+                  }
                 }}
                 className="space-y-3"
               >
@@ -266,11 +283,17 @@ export function AuthModal({
                     )}
                   </button>
                 </div>
+                {userError && (
+                  <p className="text-xs font-semibold text-terracotta bg-red-50 rounded-xl p-2.5 leading-relaxed break-words">
+                    {userError}
+                  </p>
+                )}
                 <button
                   type="submit"
-                  className="w-full py-2.5 rounded-xl btn-primary text-white text-sm font-semibold cursor-pointer"
+                  disabled={userBusy}
+                  className="w-full py-2.5 rounded-xl btn-primary text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
                 >
-                  Login
+                  {userBusy ? 'Signing in...' : 'Login'}
                 </button>
               </form>
             ))}
@@ -280,14 +303,26 @@ export function AuthModal({
               autoComplete="on"
               onSubmit={async (e) => {
                 e.preventDefault();
-                await onUserRegister(
-                  regName,
-                  regMobile,
-                  regPass,
-                  regAddress.trim()
-                );
-                setRegPass('');
-                setRegAddress('');
+                setUserError('');
+                setUserBusy(true);
+                try {
+                  await onUserRegister(
+                    regName,
+                    regMobile,
+                    regPass,
+                    regAddress.trim()
+                  );
+                  setRegPass('');
+                  setRegAddress('');
+                } catch (err) {
+                  setUserError(
+                    err instanceof Error
+                      ? err.message
+                      : 'Could not create account. Please try again.'
+                  );
+                } finally {
+                  setUserBusy(false);
+                }
               }}
               className="space-y-3"
             >
@@ -313,11 +348,12 @@ export function AuthModal({
                 <input
                   type={showRegPass ? 'text' : 'password'}
                   required
+                  minLength={6}
                   name="new-password"
                   autoComplete="new-password"
                   value={regPass}
                   onChange={(e) => setRegPass(e.target.value)}
-                  placeholder="Create Password"
+                  placeholder="Create Password (min 6 characters)"
                   className="w-full px-3.5 py-2.5 pr-11 rounded-xl bg-canvas border border-amber-900/15 text-sm focus:outline-none focus:border-tealDeep"
                 />
                 <button
@@ -342,11 +378,17 @@ export function AuthModal({
                 placeholder="Delivery Address (optional, saved for faster checkout)"
                 className="w-full px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm focus:outline-none focus:border-tealDeep"
               />
+              {userError && (
+                <p className="text-xs font-semibold text-terracotta bg-red-50 rounded-xl p-2.5 leading-relaxed break-words">
+                  {userError}
+                </p>
+              )}
               <button
                 type="submit"
-                className="w-full py-2.5 rounded-xl btn-primary text-white text-sm font-semibold cursor-pointer"
+                disabled={userBusy}
+                className="w-full py-2.5 rounded-xl btn-primary text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
               >
-                Create Account
+                {userBusy ? 'Creating account...' : 'Create Account'}
               </button>
             </form>
           )}

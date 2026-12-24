@@ -41,7 +41,6 @@ import {
 } from 'firebase/firestore';
 import {
   formatCurrency,
-  hashPasswordWithSalt,
   verifyPassword,
 } from './lib/crypto';
 import {
@@ -59,14 +58,20 @@ import {
   auth,
   checkAdminDocExists,
   db,
+  extractMobileFromCustomerEmail,
+  fetchCloudUserProfile,
   getCloudOrderStatuses,
   handleFirestoreError,
+  isCustomerAuthUser,
   isFirebaseAdminEmailVerified,
+  normalizeMobileKey,
+  registerCustomerAccount,
   saveCloudOrder,
   saveCloudReviewSubmission,
-  saveCloudUser,
+  saveCloudUserAddress,
   seedCloudCatalogIfMissing,
   signInAdminWithPassword,
+  signInCustomerAccount,
   signOutFirebase,
 } from './lib/firebase';
 import {
@@ -241,12 +246,42 @@ export default function App() {
     }
   }, []);
 
-  // Track Firebase Auth readiness & admin role (verified email OR /admins/{uid})
+  // Track Firebase Auth readiness, admin role, and cross-device customer session
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFbUser(user);
       if (!user) {
         setAdminDocOk(false);
+        setAuthReady(true);
+        return;
+      }
+      if (isCustomerAuthUser(user)) {
+        setAdminDocOk(false);
+        const mobile = extractMobileFromCustomerEmail(user.email);
+        if (mobile) {
+          const profile = await fetchCloudUserProfile(mobile);
+          let localAddr = '';
+          try {
+            localAddr = localStorage.getItem(`awrshop_addr_${mobile}`) || '';
+          } catch {
+            localAddr = '';
+          }
+          if (profile) {
+            const addr = (profile.address || '').trim() || localAddr;
+            const restored: AuthUser = {
+              name: profile.name,
+              mobile: profile.mobile,
+              address: addr,
+            };
+            setCurrentUser(restored);
+            try {
+              localStorage.setItem('awrshop_user', JSON.stringify(restored));
+              if (addr) localStorage.setItem(`awrshop_addr_${profile.mobile}`, addr);
+            } catch {
+              // Ignore storage errors
+            }
+          }
+        }
         setAuthReady(true);
         return;
       }
@@ -600,34 +635,38 @@ export default function App() {
       )
     );
 
-    // 7. Orders (admin only — PII strictly protected)
+    // 7. Orders (admin reads all; signed-in customer reads own orders across devices)
+    const mapCloudOrder = (docSnap: { id: string; data: () => Record<string, unknown> }): Order => {
+      const d = docSnap.data();
+      const rawCreated = d.createdAt as { toDate?: () => Date } | string | undefined;
+      const created =
+        rawCreated && typeof rawCreated === 'object' && typeof rawCreated.toDate === 'function'
+          ? rawCreated.toDate().toISOString()
+          : String(rawCreated || new Date().toISOString());
+      return {
+        id: docSnap.id,
+        userUid: d.userUid ? String(d.userUid) : undefined,
+        userMobile: d.userMobile ? String(d.userMobile) : undefined,
+        customerName: String(d.customerName || 'Guest'),
+        mobile: d.mobile ? String(d.mobile) : undefined,
+        address: d.address ? String(d.address) : undefined,
+        deliveryMode:
+          d.deliveryMode === 'pickup' ? ('pickup' as const) : ('delivery' as const),
+        items: Array.isArray(d.items) ? (d.items as CartItem[]) : [],
+        total: Number(d.total ?? 0),
+        paymentMethod: String(d.paymentMethod || ''),
+        status: (d.status || 'Pending') as Order['status'],
+        createdAt: created,
+      };
+    };
+
     if (isAdmin) {
       unsubs.push(
         onSnapshot(
           query(collection(db, 'orders'), limit(100)),
           async (snap) => {
             if (snap.empty) return;
-            const cloudOrders: Order[] = snap.docs.map((docSnap) => {
-              const d = docSnap.data();
-              const created =
-                d.createdAt && typeof d.createdAt.toDate === 'function'
-                  ? d.createdAt.toDate().toISOString()
-                  : String(d.createdAt || new Date().toISOString());
-              return {
-                id: docSnap.id,
-                userMobile: d.userMobile ? String(d.userMobile) : undefined,
-                customerName: String(d.customerName || 'Guest'),
-                mobile: d.mobile ? String(d.mobile) : undefined,
-                address: d.address ? String(d.address) : undefined,
-                deliveryMode:
-                  d.deliveryMode === 'pickup' ? ('pickup' as const) : ('delivery' as const),
-                items: Array.isArray(d.items) ? (d.items as CartItem[]) : [],
-                total: Number(d.total ?? 0),
-                paymentMethod: String(d.paymentMethod || ''),
-                status: (d.status || 'Pending') as Order['status'],
-                createdAt: created,
-              };
-            });
+            const cloudOrders = snap.docs.map(mapCloudOrder);
             const localOrders = await idbGetAll<Order>('orders').catch(() => []);
             const mergedMap = new Map<string, Order>();
             for (const lo of localOrders) mergedMap.set(lo.id, lo);
@@ -653,9 +692,9 @@ export default function App() {
               const d = docSnap.data();
               return {
                 id: docSnap.id,
+                authUid: d.authUid ? String(d.authUid) : undefined,
                 name: String(d.name || 'Customer'),
                 mobile: String(d.mobile || docSnap.id),
-                passwordHash: String(d.passwordHash || ''),
                 address: d.address ? String(d.address) : '',
                 createdAt: d.createdAt ? String(d.createdAt) : undefined,
               };
@@ -673,6 +712,27 @@ export default function App() {
           onErr(OperationType.LIST, 'users')
         )
       );
+    } else if (fbUser && isCustomerAuthUser(fbUser)) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'orders'), where('userUid', '==', fbUser.uid), limit(25)),
+          async (snap) => {
+            const cloudOrders = snap.docs.map(mapCloudOrder);
+            const localOrders = await idbGetAll<Order>('orders').catch(() => []);
+            const mergedMap = new Map<string, Order>();
+            for (const lo of localOrders) mergedMap.set(lo.id, lo);
+            for (const co of cloudOrders) mergedMap.set(co.id, co);
+            const items = Array.from(mergedMap.values()).sort(
+              (a, b) =>
+                new Date(b.createdAt).getTime() -
+                new Date(a.createdAt).getTime()
+            );
+            setOrders(items);
+            await idbReplaceAll('orders', items).catch(() => undefined);
+          },
+          onErr(OperationType.LIST, 'orders')
+        )
+      );
     }
 
     return () => {
@@ -680,7 +740,7 @@ export default function App() {
         unsub();
       }
     };
-  }, [authReady, isAdmin]);
+  }, [authReady, isAdmin, fbUser]);
 
   // Refresh live order statuses set by Admin for the customer's local orders
   const ordersRef = useRef<Order[]>([]);
@@ -883,6 +943,7 @@ export default function App() {
     const order: Order = {
       ...rest,
       id: orderId,
+      userUid: fbUser?.uid || auth.currentUser?.uid,
       userMobile: currentUser.mobile,
       customerName: payload.customerName.trim() || currentUser.name,
       mobile: (payload.mobile || currentUser.mobile).trim(),
@@ -955,9 +1016,48 @@ export default function App() {
     } catch {
       // Ignore idb errors
     }
+    if (auth.currentUser && isCustomerAuthUser(auth.currentUser)) {
+      await saveCloudUserAddress(currentUser.mobile, currentUser.name, cleanAddr).catch(
+        () => undefined
+      );
+    }
     if (!silent) {
       showToast('Delivery address saved for future orders', 'success');
     }
+  };
+
+  const getCustomerAuthError = (err: unknown, mode: 'login' | 'register'): string => {
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (code === 'auth/email-already-in-use') {
+      return 'This mobile number is already registered. Please switch to the Login tab.';
+    }
+    if (code === 'auth/weak-password') {
+      return 'Password must be at least 6 characters long.';
+    }
+    if (code === 'auth/too-many-requests') {
+      return 'Too many attempts. Please wait a minute and try again.';
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'No internet connection. Please check your network and try again.';
+    }
+    if (code === 'auth/operation-not-allowed') {
+      return mode === 'register'
+        ? 'Customer registration is temporarily unavailable. Please contact the store.'
+        : 'Customer sign-in is temporarily unavailable. Please contact the store.';
+    }
+    if (code === 'auth/wrong-password') {
+      return 'Incorrect password. Please try again.';
+    }
+    if (code === 'auth/user-not-found') {
+      return 'Account not found. Please register on the Register tab first.';
+    }
+    if (code === 'auth/invalid-credential') {
+      return "Incorrect mobile number or password. If you registered before today's update, please register once on the Register tab so your account works on all devices.";
+    }
+    return err instanceof Error ? err.message : 'Something went wrong. Please try again.';
   };
 
   const handleUserRegister = async (
@@ -966,31 +1066,41 @@ export default function App() {
     password: string,
     address = ''
   ) => {
-    const cleanMobile = mobile.trim().replace(/\D/g, '') || mobile.trim();
+    const cleanMobile = normalizeMobileKey(mobile);
     const cleanName = name.trim();
     const cleanAddr = address.trim();
-    const existing = await idbGet<UserRecord>('users', cleanMobile);
-    if (existing) {
-      showToast('Mobile number already registered', 'error');
-      return;
+    if (cleanMobile.length < 6) {
+      const msg = 'Please enter a valid mobile number (at least 6 digits).';
+      showToast(msg, 'error');
+      throw new Error(msg);
     }
-    const passwordHash = await hashPasswordWithSalt(password);
-    const nowIso = new Date().toISOString();
-    const record: UserRecord = {
-      id: cleanMobile,
-      name: cleanName,
-      mobile: cleanMobile,
-      passwordHash,
-      address: cleanAddr,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-    await idbPut('users', record);
+    if (!cleanName) {
+      const msg = 'Please enter your full name.';
+      showToast(msg, 'error');
+      throw new Error(msg);
+    }
+    if (password.length < 6) {
+      const msg = 'Password must be at least 6 characters long.';
+      showToast(msg, 'error');
+      throw new Error(msg);
+    }
+    let cloudUser: UserRecord;
     try {
-      await saveCloudUser(record);
-    } catch {
-      // Kept locally if offline
+      cloudUser = await registerCustomerAccount(
+        cleanName,
+        cleanMobile,
+        password,
+        cleanAddr
+      );
+    } catch (err) {
+      const msg = getCustomerAuthError(err, 'register');
+      showToast(msg, 'error');
+      throw new Error(msg);
     }
+    await idbPut('users', {
+      ...cloudUser,
+      updatedAt: new Date().toISOString(),
+    }).catch(() => undefined);
     if (cleanAddr) {
       try {
         localStorage.setItem(`awrshop_addr_${cleanMobile}`, cleanAddr);
@@ -999,53 +1109,146 @@ export default function App() {
       }
     }
     const user: AuthUser = {
-      name: cleanName,
-      mobile: cleanMobile,
-      address: cleanAddr,
+      name: cloudUser.name,
+      mobile: cloudUser.mobile,
+      address: cloudUser.address || cleanAddr,
     };
     setCurrentUser(user);
-    localStorage.setItem('awrshop_user', JSON.stringify(user));
+    try {
+      localStorage.setItem('awrshop_user', JSON.stringify(user));
+    } catch {
+      // Ignore storage errors
+    }
     setAuthOpen(false);
     showToast('Account created & signed in', 'success');
   };
 
   const handleUserLogin = async (mobile: string, password: string) => {
-    const cleanMobile = mobile.trim().replace(/\D/g, '') || mobile.trim();
-    const user =
-      (await idbGet<UserRecord>('users', cleanMobile)) ||
-      (await idbGet<UserRecord>('users', mobile.trim()));
-    if (!user) {
-      showToast('Account not found', 'error');
-      return;
+    const cleanMobile = normalizeMobileKey(mobile);
+    if (cleanMobile.length < 6) {
+      const msg = 'Please enter a valid mobile number.';
+      showToast(msg, 'error');
+      throw new Error(msg);
     }
-    const valid = await verifyPassword(password, user.passwordHash);
-    if (!valid) {
-      showToast('Incorrect password', 'error');
-      return;
+    let cloudUser: UserRecord | null = null;
+    let migratedFromLocal = false;
+    try {
+      cloudUser = await signInCustomerAccount(cleanMobile, password);
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      if (
+        code === 'auth/user-not-found' ||
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password'
+      ) {
+        const localUser =
+          (await idbGet<UserRecord>('users', cleanMobile).catch(() => undefined)) ||
+          (await idbGet<UserRecord>('users', mobile.trim()).catch(() => undefined));
+        if (localUser?.passwordHash) {
+          const validLocal = await verifyPassword(password, localUser.passwordHash);
+          if (validLocal) {
+            if (password.length < 6) {
+              const msg =
+                'Please register once on the Register tab with a password of at least 6 characters so your account works on all devices.';
+              showToast(msg, 'error');
+              throw new Error(msg);
+            }
+            let legacyAddr = (localUser.address || '').trim();
+            if (!legacyAddr) {
+              try {
+                legacyAddr = localStorage.getItem(`awrshop_addr_${cleanMobile}`) || '';
+              } catch {
+                legacyAddr = '';
+              }
+            }
+            try {
+              cloudUser = await registerCustomerAccount(
+                localUser.name,
+                cleanMobile,
+                password,
+                legacyAddr
+              );
+              migratedFromLocal = true;
+            } catch (regErr) {
+              const regCode =
+                regErr && typeof regErr === 'object' && 'code' in regErr
+                  ? String((regErr as { code?: unknown }).code || '')
+                  : '';
+              const msg =
+                regCode === 'auth/email-already-in-use'
+                  ? 'Incorrect password. Please try again.'
+                  : getCustomerAuthError(regErr, 'register');
+              showToast(msg, 'error');
+              throw new Error(msg);
+            }
+          }
+        }
+      }
+      if (!cloudUser) {
+        const msg = getCustomerAuthError(err, 'login');
+        showToast(msg, 'error');
+        throw new Error(msg);
+      }
     }
-    let savedAddr = (user.address || '').trim();
+
+    let savedAddr = (cloudUser.address || '').trim();
     if (!savedAddr) {
       try {
-        savedAddr = localStorage.getItem(`awrshop_addr_${user.mobile}`) || '';
+        savedAddr = localStorage.getItem(`awrshop_addr_${cloudUser.mobile}`) || '';
       } catch {
         savedAddr = '';
       }
+      if (savedAddr) {
+        await saveCloudUserAddress(cloudUser.mobile, cloudUser.name, savedAddr).catch(
+          () => undefined
+        );
+      }
+    } else {
+      try {
+        localStorage.setItem(`awrshop_addr_${cloudUser.mobile}`, savedAddr);
+      } catch {
+        // Ignore storage errors
+      }
     }
+    await idbPut('users', {
+      id: cloudUser.id,
+      authUid: cloudUser.authUid,
+      name: cloudUser.name,
+      mobile: cloudUser.mobile,
+      address: savedAddr,
+      createdAt: cloudUser.createdAt,
+      updatedAt: new Date().toISOString(),
+    }).catch(() => undefined);
     const authUser: AuthUser = {
-      name: user.name,
-      mobile: user.mobile,
+      name: cloudUser.name,
+      mobile: cloudUser.mobile,
       address: savedAddr,
     };
     setCurrentUser(authUser);
-    localStorage.setItem('awrshop_user', JSON.stringify(authUser));
+    try {
+      localStorage.setItem('awrshop_user', JSON.stringify(authUser));
+    } catch {
+      // Ignore storage errors
+    }
     setAuthOpen(false);
-    showToast(`Welcome back, ${user.name}`, 'success');
+    showToast(
+      migratedFromLocal
+        ? `Welcome back, ${cloudUser.name}! Your account now works on all devices.`
+        : `Welcome back, ${cloudUser.name}`,
+      'success'
+    );
   };
 
-  const handleUserLogout = () => {
+  const handleUserLogout = async () => {
     setCurrentUser(null);
     setExpandedUserOrderId(null);
     localStorage.removeItem('awrshop_user');
+    if (!isAdmin && isCustomerAuthUser(auth.currentUser)) {
+      await signOutFirebase().catch(() => undefined);
+    }
     showToast('Signed out', 'info');
   };
 

@@ -195,10 +195,11 @@
     },
     "UserAccount": {
       "title": "UserAccount",
-      "description": "Registered customer account with salted password hash and saved delivery address. Admin-only read.",
+      "description": "Registered customer account linked to Firebase Auth by mobile number. Owner and Admin read/update only.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 24, "pattern": "^[0-9]{6,24}$" },
+        "authUid": { "type": "string", "maxLength": 128 },
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
         "mobile": { "type": "string", "minLength": 6, "maxLength": 24 },
         "passwordHash": { "type": "string", "minLength": 16, "maxLength": 256 },
@@ -206,7 +207,7 @@
         "createdAt": { "type": "string", "maxLength": 40 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "name", "mobile", "passwordHash", "updatedAt"]
+      "required": ["id", "name", "mobile", "updatedAt"]
     }
   },
   "firestore": {

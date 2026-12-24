@@ -2226,6 +2226,8 @@ export function AdminDashboard({
             const digits = (v?: string) => String(v || '').replace(/\D/g, '');
             const orderCountByMobile = new Map<string, number>();
             const latestAddrByMobile = new Map<string, string>();
+            const latestNameByMobile = new Map<string, string>();
+            const earliestDateByMobile = new Map<string, string>();
             const sortedOrders = [...orders].sort(
               (a, b) =>
                 new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
@@ -2234,6 +2236,9 @@ export function AdminDashboard({
               const key = digits(o.userMobile || o.mobile);
               if (!key) continue;
               orderCountByMobile.set(key, (orderCountByMobile.get(key) || 0) + 1);
+              if (!latestNameByMobile.has(key) && o.customerName) {
+                latestNameByMobile.set(key, o.customerName);
+              }
               if (
                 !latestAddrByMobile.has(key) &&
                 o.deliveryMode !== 'pickup' &&
@@ -2242,19 +2247,60 @@ export function AdminDashboard({
               ) {
                 latestAddrByMobile.set(key, o.address);
               }
+              if (o.createdAt) {
+                const prev = earliestDateByMobile.get(key);
+                if (!prev || new Date(o.createdAt).getTime() < new Date(prev).getTime()) {
+                  earliestDateByMobile.set(key, o.createdAt);
+                }
+              }
             }
 
-            const rows = users.map((u, idx) => {
+            const seenMobiles = new Set<string>();
+            const mergedUsers: Array<{
+              id: string;
+              name: string;
+              mobile: string;
+              address: string;
+              createdAt?: string;
+              isOrderOnly: boolean;
+            }> = users.map((u) => {
+              const mKey = digits(u.mobile || u.id);
+              if (mKey) seenMobiles.add(mKey);
+              return {
+                id: u.id,
+                name: u.name || latestNameByMobile.get(mKey) || 'Customer',
+                mobile: u.mobile || u.id,
+                address: (u.address || '').trim() || latestAddrByMobile.get(mKey) || '—',
+                createdAt: u.createdAt || earliestDateByMobile.get(mKey),
+                isOrderOnly: false,
+              };
+            });
+            for (const [mKey] of orderCountByMobile.entries()) {
+              if (!seenMobiles.has(mKey)) {
+                seenMobiles.add(mKey);
+                mergedUsers.push({
+                  id: `order-${mKey}`,
+                  name: latestNameByMobile.get(mKey) || 'Customer',
+                  mobile: mKey,
+                  address: latestAddrByMobile.get(mKey) || '—',
+                  createdAt: earliestDateByMobile.get(mKey),
+                  isOrderOnly: true,
+                });
+              }
+            }
+
+            const rows = mergedUsers.map((u, idx) => {
               const mKey = digits(u.mobile || u.id);
               return {
                 sno: idx + 1,
                 id: u.id,
-                name: u.name || 'Customer',
-                mobile: u.mobile || u.id,
-                passwordStatus: 'Protected (Hashed)',
-                address: (u.address || '').trim() || latestAddrByMobile.get(mKey) || '—',
+                name: u.name,
+                mobile: u.mobile,
+                passwordStatus: 'Protected (Encrypted)',
+                address: u.address,
                 orderCount: orderCountByMobile.get(mKey) || 0,
                 joined: u.createdAt ? u.createdAt.split('T')[0] : '—',
+                isOrderOnly: u.isOrderOnly,
               };
             });
 
@@ -2343,7 +2389,7 @@ export function AdminDashboard({
                       Registered Users ({rows.length})
                     </h3>
                     <p className="text-xs text-muted mt-0.5">
-                      Passwords are stored securely as one-way salted hashes and are never exposed in plain text.
+                      Customer passwords are encrypted and never exposed in plain text. Every customer who signs up or orders from any device appears here automatically.
                     </p>
                   </div>
                   <button
@@ -2416,28 +2462,37 @@ export function AdminDashboard({
                               {r.joined}
                             </td>
                             <td className="border border-slate-300 px-2 py-2 text-center">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setConfirmDelete({
-                                    itemType: 'User Account',
-                                    label: `${r.name} (${r.mobile})`,
-                                    step: 1,
-                                    action: async () => {
-                                      await idbDelete('users', r.id);
-                                      await onReload();
-                                      await runCloudTask(
-                                        () => deleteCloudUser(r.id),
-                                        'User account removed'
-                                      );
-                                    },
-                                  })
-                                }
-                                aria-label={`Delete user ${r.mobile}`}
-                                className="p-1.5 text-terracotta hover:bg-red-50 rounded-lg cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              {r.isOrderOnly ? (
+                                <span
+                                  title="Derived from order history"
+                                  className="text-[10px] text-muted"
+                                >
+                                  —
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setConfirmDelete({
+                                      itemType: 'User Account',
+                                      label: `${r.name} (${r.mobile})`,
+                                      step: 1,
+                                      action: async () => {
+                                        await idbDelete('users', r.id);
+                                        await onReload();
+                                        await runCloudTask(
+                                          () => deleteCloudUser(r.id),
+                                          'User account removed'
+                                        );
+                                      },
+                                    })
+                                  }
+                                  aria-label={`Delete user ${r.mobile}`}
+                                  className="p-1.5 text-terracotta hover:bg-red-50 rounded-lg cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </td>
                           </tr>
                         ))}

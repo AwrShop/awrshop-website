@@ -103,9 +103,10 @@ export interface Review {
 
 export interface UserRecord {
   id: string;
+  authUid?: string;
   name: string;
   mobile: string;
-  passwordHash: string;
+  passwordHash?: string;
   address?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -128,6 +129,7 @@ export interface CartItem {
 
 export interface Order {
   id: string;
+  userUid?: string;
   userMobile?: string;
   customerName: string;
   mobile?: string;
