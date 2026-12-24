@@ -34,6 +34,8 @@ import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import {
   collection,
   doc,
+  getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -64,6 +66,7 @@ import {
   handleFirestoreError,
   isCustomerAuthUser,
   isFirebaseAdminEmailVerified,
+  isQuotaExceededError,
   normalizeMobileKey,
   registerCustomerAccount,
   saveCloudOrder,
@@ -119,6 +122,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [adminBusy, setAdminBusy] = useState(false);
   const [cloudConnected, setCloudConnected] = useState(false);
+  const [cloudQuotaExceeded, setCloudQuotaExceeded] = useState(false);
   const isAdmin = isFirebaseAdminEmailVerified(fbUser) || adminDocOk;
 
   const [activeView, setActiveView] = useState<ActiveView>('home');
@@ -380,209 +384,227 @@ export default function App() {
     };
   }, [reloadState]);
 
-  // Real-time cloud listeners: every mobile & desktop updates automatically
+  // 1) Low-read public catalog sync: checks only 1 doc (siteSettings/main) to see if Admin updated anything.
+  // Avoids re-reading every product/banner/category on every visit, refresh, or login/logout.
   useEffect(() => {
-    if (!authReady) return;
-    const unsubs: Array<() => void> = [];
+    let active = true;
+    const CHECK_TTL_MS = 2 * 60 * 1000;
+    const VERSION_KEY = 'awrshop_catalog_version';
+    const CHECKED_KEY = 'awrshop_catalog_checked_at';
 
-    const onErr = (op: OperationType, path: string) => (err: unknown) => {
-      setCloudConnected(false);
+    const handleCatalogErr = (op: OperationType, path: string, err: unknown) => {
+      if (isQuotaExceededError(err)) {
+        if (active) {
+          setCloudQuotaExceeded(true);
+          setCloudConnected(false);
+        }
+        return;
+      }
+      if (active) setCloudConnected(false);
       try {
         handleFirestoreError(err, op, path);
       } catch {
-        // Keep cached IndexedDB view alive while offline
+        // Keep cached IndexedDB data alive while offline
       }
     };
 
-    // 1. Public store settings
-    unsubs.push(
-      onSnapshot(
-        doc(db, 'siteSettings', SITE_SETTINGS_DOC_ID),
-        async (snap) => {
-          setCloudConnected(true);
-          if (!snap.exists()) return;
-          const d = snap.data() as Record<string, unknown>;
-          const liveWa =
-            String(d.whatsappNumber || d.dialerNumber || SEED_SETTINGS.whatsappNumber).replace(/\D/g, '') ||
-            SEED_SETTINGS.whatsappNumber;
-          const liveDialer =
-            String(d.dialerNumber || liveWa).replace(/\D/g, '') || liveWa;
-          const rawQr = String(d.upiQrImage ?? SEED_SETTINGS.upiQrImage);
-          const merged: SiteSettings = {
-            ...SEED_SETTINGS,
-            brandName: String(d.brandName ?? SEED_SETTINGS.brandName),
-            tagline: String(d.tagline ?? SEED_SETTINGS.tagline),
-            logo: String(d.logo ?? SEED_SETTINGS.logo),
-            whatsappNumber: liveWa,
-            dialerNumber: liveDialer,
-            deliveryCharge: Number(d.deliveryCharge ?? SEED_SETTINGS.deliveryCharge),
-            freeDeliveryThreshold: Number(
-              d.freeDeliveryThreshold ?? SEED_SETTINGS.freeDeliveryThreshold ?? 299
-            ),
-            pickupEnabled:
-              typeof d.pickupEnabled === 'boolean'
-                ? d.pickupEnabled
-                : SEED_SETTINGS.pickupEnabled ?? true,
-            pickupStoreName: String(
-              d.pickupStoreName ?? SEED_SETTINGS.pickupStoreName ?? 'AwrShop Store'
-            ),
-            pickupAddress: String(
-              d.pickupAddress ?? SEED_SETTINGS.pickupAddress ?? ''
-            ),
-            pickupHours: String(
-              d.pickupHours ?? SEED_SETTINGS.pickupHours ?? '9:00 AM – 8:00 PM (Daily)'
-            ),
-            pickupMapUrl: String(
-              d.pickupMapUrl ?? SEED_SETTINGS.pickupMapUrl ?? ''
-            ),
-            upiOwnerName: String(d.upiOwnerName ?? SEED_SETTINGS.upiOwnerName),
-            upiId: String(d.upiId ?? SEED_SETTINGS.upiId),
-            upiQrImage:
-              !rawQr || rawQr === DEFAULT_UPI_QR_SVG
-                ? DEFAULT_UPI_QR_IMAGE
-                : rawQr,
-            footerText: String(d.footerText ?? SEED_SETTINGS.footerText),
-            adminPasswordHash: '',
-            socials: {
-              ...SEED_SETTINGS.socials,
-              ...((d.socials as SiteSettings['socials']) || {}),
-              dialer: `tel:${liveDialer}`,
-            },
-            pages: {
-              about: {
-                ...SEED_SETTINGS.pages.about,
-                ...(((d.pages as SiteSettings['pages'])?.about) || {}),
-              },
-              terms: {
-                ...SEED_SETTINGS.pages.terms,
-                ...(((d.pages as SiteSettings['pages'])?.terms) || {}),
-              },
-              contact: {
-                ...SEED_SETTINGS.pages.contact,
-                ...(((d.pages as SiteSettings['pages'])?.contact) || {}),
-              },
-            },
-            id: 'site_settings',
-          };
-          setSettings(merged);
-          await idbPut('settings', merged).catch(() => undefined);
-        },
-        onErr(OperationType.GET, `siteSettings/${SITE_SETTINGS_DOC_ID}`)
-      )
-    );
+    const getVersionStamp = (raw: unknown): string => {
+      if (!raw) return '';
+      if (typeof raw === 'object' && raw !== null && 'toMillis' in raw) {
+        const fn = (raw as { toMillis?: () => number }).toMillis;
+        if (typeof fn === 'function') return String(fn.call(raw));
+      }
+      return String(raw);
+    };
 
-    // 2. Hero banners
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'heroSlides'), limit(20)),
-        async (snap) => {
+    const syncPublicCatalog = async () => {
+      try {
+        const savedVersion = localStorage.getItem(VERSION_KEY) || '';
+        const lastChecked = Number(localStorage.getItem(CHECKED_KEY) || 0);
+        const localProds = await idbGetAll<Product>('products').catch(() => []);
+        const hasLocalCatalog = localProds.length > 0 && Boolean(savedVersion);
+
+        // Skip even the 1-doc read if checked very recently and we have a synced copy
+        if (hasLocalCatalog && Date.now() - lastChecked < CHECK_TTL_MS) {
           setCloudConnected(true);
-          if (snap.empty) return;
-          const items: HeroSlide[] = snap.docs
+          return;
+        }
+
+        const settingsSnap = await getDoc(doc(db, 'siteSettings', SITE_SETTINGS_DOC_ID));
+        if (!active) return;
+        setCloudConnected(true);
+        setCloudQuotaExceeded(false);
+        localStorage.setItem(CHECKED_KEY, String(Date.now()));
+
+        if (!settingsSnap.exists()) return;
+        const d = settingsSnap.data() as Record<string, unknown>;
+        const liveWa =
+          String(d.whatsappNumber || d.dialerNumber || SEED_SETTINGS.whatsappNumber).replace(/\D/g, '') ||
+          SEED_SETTINGS.whatsappNumber;
+        const liveDialer =
+          String(d.dialerNumber || liveWa).replace(/\D/g, '') || liveWa;
+        const rawQr = String(d.upiQrImage ?? SEED_SETTINGS.upiQrImage);
+        const merged: SiteSettings = {
+          ...SEED_SETTINGS,
+          brandName: String(d.brandName ?? SEED_SETTINGS.brandName),
+          tagline: String(d.tagline ?? SEED_SETTINGS.tagline),
+          logo: String(d.logo ?? SEED_SETTINGS.logo),
+          whatsappNumber: liveWa,
+          dialerNumber: liveDialer,
+          deliveryCharge: Number(d.deliveryCharge ?? SEED_SETTINGS.deliveryCharge),
+          freeDeliveryThreshold: Number(
+            d.freeDeliveryThreshold ?? SEED_SETTINGS.freeDeliveryThreshold ?? 299
+          ),
+          pickupEnabled:
+            typeof d.pickupEnabled === 'boolean'
+              ? d.pickupEnabled
+              : SEED_SETTINGS.pickupEnabled ?? true,
+          pickupStoreName: String(
+            d.pickupStoreName ?? SEED_SETTINGS.pickupStoreName ?? 'AwrShop Store'
+          ),
+          pickupAddress: String(
+            d.pickupAddress ?? SEED_SETTINGS.pickupAddress ?? ''
+          ),
+          pickupHours: String(
+            d.pickupHours ?? SEED_SETTINGS.pickupHours ?? '9:00 AM – 8:00 PM (Daily)'
+          ),
+          pickupMapUrl: String(
+            d.pickupMapUrl ?? SEED_SETTINGS.pickupMapUrl ?? ''
+          ),
+          upiOwnerName: String(d.upiOwnerName ?? SEED_SETTINGS.upiOwnerName),
+          upiId: String(d.upiId ?? SEED_SETTINGS.upiId),
+          upiQrImage:
+            !rawQr || rawQr === DEFAULT_UPI_QR_SVG
+              ? DEFAULT_UPI_QR_IMAGE
+              : rawQr,
+          footerText: String(d.footerText ?? SEED_SETTINGS.footerText),
+          adminPasswordHash: '',
+          socials: {
+            ...SEED_SETTINGS.socials,
+            ...((d.socials as SiteSettings['socials']) || {}),
+            dialer: `tel:${liveDialer}`,
+          },
+          pages: {
+            about: {
+              ...SEED_SETTINGS.pages.about,
+              ...(((d.pages as SiteSettings['pages'])?.about) || {}),
+            },
+            terms: {
+              ...SEED_SETTINGS.pages.terms,
+              ...(((d.pages as SiteSettings['pages'])?.terms) || {}),
+            },
+            contact: {
+              ...SEED_SETTINGS.pages.contact,
+              ...(((d.pages as SiteSettings['pages'])?.contact) || {}),
+            },
+          },
+          id: 'site_settings',
+        };
+        setSettings(merged);
+        await idbPut('settings', merged).catch(() => undefined);
+
+        const remoteVersion = getVersionStamp(d.updatedAt);
+        // Only download the full collections if Admin changed something or this device has no cloud copy yet
+        if (hasLocalCatalog && remoteVersion && remoteVersion === savedVersion) {
+          return;
+        }
+
+        const [heroSnap, adSnap, catSnap, prodSnap, revSnap] = await Promise.all([
+          getDocs(query(collection(db, 'heroSlides'), limit(20))),
+          getDocs(query(collection(db, 'adBanners'), limit(20))),
+          getDocs(query(collection(db, 'categories'), limit(50))),
+          getDocs(query(collection(db, 'products'), limit(100))),
+          getDocs(
+            query(
+              collection(db, 'reviews'),
+              where('status', '==', 'approved'),
+              limit(50)
+            )
+          ),
+        ]);
+        if (!active) return;
+
+        if (!heroSnap.empty) {
+          const items: HeroSlide[] = heroSnap.docs
             .map((docSnap) => {
-              const d = docSnap.data();
+              const row = docSnap.data();
               return {
                 id: docSnap.id,
-                title: d.title as string | undefined,
-                subtitle: d.subtitle as string | undefined,
-                cta: d.cta as string | undefined,
-                categoryId: d.categoryId as string | undefined,
-                linkUrl: d.linkUrl as string | undefined,
-                image: String(d.image || ''),
-                order: Number(d.order ?? 999),
+                title: row.title as string | undefined,
+                subtitle: row.subtitle as string | undefined,
+                cta: row.cta as string | undefined,
+                categoryId: row.categoryId as string | undefined,
+                linkUrl: row.linkUrl as string | undefined,
+                image: String(row.image || ''),
+                order: Number(row.order ?? 999),
               };
             })
             .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
           setHeroSlides(items);
           await idbReplaceAll('heroSlides', items).catch(() => undefined);
-        },
-        onErr(OperationType.LIST, 'heroSlides')
-      )
-    );
+        }
 
-    // 3. Ad banners
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'adBanners'), limit(20)),
-        async (snap) => {
-          if (snap.empty) return;
-          const items: AdBanner[] = snap.docs
+        if (!adSnap.empty) {
+          const items: AdBanner[] = adSnap.docs
             .map((docSnap) => {
-              const d = docSnap.data();
+              const row = docSnap.data();
               return {
                 id: docSnap.id,
-                title: d.title as string | undefined,
-                subtitle: d.subtitle as string | undefined,
-                linkUrl: d.linkUrl as string | undefined,
-                image: String(d.image || ''),
-                order: Number(d.order ?? 999),
+                title: row.title as string | undefined,
+                subtitle: row.subtitle as string | undefined,
+                linkUrl: row.linkUrl as string | undefined,
+                image: String(row.image || ''),
+                order: Number(row.order ?? 999),
               };
             })
             .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
           setAdBanners(items);
           await idbReplaceAll('adBanners', items).catch(() => undefined);
-        },
-        onErr(OperationType.LIST, 'adBanners')
-      )
-    );
+        }
 
-    // 4. Categories
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'categories'), limit(50)),
-        async (snap) => {
-          if (snap.empty) return;
-          const items: Category[] = snap.docs
+        if (!catSnap.empty) {
+          const items: Category[] = catSnap.docs
             .map((docSnap) => {
-              const d = docSnap.data();
+              const row = docSnap.data();
               return {
                 id: docSnap.id,
-                name: String(d.name || ''),
-                image: String(d.image || ''),
-                subcategories: Array.isArray(d.subcategories)
-                  ? d.subcategories.map(String)
+                name: String(row.name || ''),
+                image: String(row.image || ''),
+                subcategories: Array.isArray(row.subcategories)
+                  ? row.subcategories.map(String)
                   : [],
                 comingSoon:
-                  typeof d.comingSoon === 'boolean' ? d.comingSoon : undefined,
-                order: Number(d.order ?? 999),
+                  typeof row.comingSoon === 'boolean' ? row.comingSoon : undefined,
+                order: Number(row.order ?? 999),
               };
             })
             .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
           setCategories(items);
           await idbReplaceAll('categories', items).catch(() => undefined);
-        },
-        onErr(OperationType.LIST, 'categories')
-      )
-    );
+        }
 
-    // 5. Products
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'products'), limit(100)),
-        async (snap) => {
-          if (snap.empty) return;
-          const items: Product[] = snap.docs.map((docSnap) => {
-            const d = docSnap.data();
+        if (!prodSnap.empty) {
+          const items: Product[] = prodSnap.docs.map((docSnap) => {
+            const row = docSnap.data();
             return {
               id: docSnap.id,
-              title: String(d.title || ''),
-              categoryId: String(d.categoryId || ''),
-              subcategory: String(d.subcategory || ''),
-              quantity: d.quantity ? String(d.quantity) : '',
-              price: Number(d.price ?? 0),
-              originalPrice: Number(d.originalPrice ?? 0),
-              inStock: Boolean(d.inStock ?? true),
-              description: String(d.description || ''),
-              image: String(d.image || ''),
-              images: Array.isArray(d.images)
-                ? d.images.map(String)
-                : [String(d.image || '')],
+              title: String(row.title || ''),
+              categoryId: String(row.categoryId || ''),
+              subcategory: String(row.subcategory || ''),
+              quantity: row.quantity ? String(row.quantity) : '',
+              price: Number(row.price ?? 0),
+              originalPrice: Number(row.originalPrice ?? 0),
+              inStock: Boolean(row.inStock ?? true),
+              description: String(row.description || ''),
+              image: String(row.image || ''),
+              images: Array.isArray(row.images)
+                ? row.images.map(String)
+                : [String(row.image || '')],
             };
           });
           setProducts(items);
           await idbReplaceAll('products', items).catch(() => undefined);
 
-          // Resolve ?product= or /p/:id deep link from live catalog
           const pathMatch = window.location.pathname.match(/^\/p\/([^/]+)/);
           const sharedId =
             new URLSearchParams(window.location.search).get('product') ||
@@ -591,38 +613,23 @@ export default function App() {
             const found = items.find((item) => item.id === sharedId);
             if (found) setSelectedProduct(found);
           }
-        },
-        onErr(OperationType.LIST, 'products')
-      )
-    );
+        }
 
-    // 6. Reviews (public sees approved only; admin sees all)
-    const revQuery = isAdmin
-      ? query(collection(db, 'reviews'), limit(100))
-      : query(
-          collection(db, 'reviews'),
-          where('status', '==', 'approved'),
-          limit(50)
-        );
-    unsubs.push(
-      onSnapshot(
-        revQuery,
-        async (snap) => {
-          if (snap.empty && !isAdmin) return;
-          const items: Review[] = snap.docs
+        if (!revSnap.empty) {
+          const items: Review[] = revSnap.docs
             .map((docSnap) => {
-              const d = docSnap.data();
+              const row = docSnap.data();
               return {
                 id: docSnap.id,
-                name: String(d.name || 'Customer'),
-                rating: Number(d.rating ?? 5),
-                date: String(d.date || ''),
+                name: String(row.name || 'Customer'),
+                rating: Number(row.rating ?? 5),
+                date: String(row.date || ''),
                 status:
-                  d.status === 'pending'
+                  row.status === 'pending'
                     ? ('pending' as const)
                     : ('approved' as const),
-                reply: String(d.reply || ''),
-                comment: String(d.comment || ''),
+                reply: String(row.reply || ''),
+                comment: String(row.comment || ''),
               };
             })
             .sort(
@@ -630,12 +637,41 @@ export default function App() {
             );
           setAllReviews(items);
           await idbReplaceAll('reviews', items).catch(() => undefined);
-        },
-        onErr(OperationType.LIST, 'reviews')
-      )
-    );
+        }
 
-    // 7. Orders (admin reads all; signed-in customer reads own orders across devices)
+        if (remoteVersion) {
+          localStorage.setItem(VERSION_KEY, remoteVersion);
+        }
+      } catch (err) {
+        handleCatalogErr(OperationType.GET, `siteSettings/${SITE_SETTINGS_DOC_ID}`, err);
+      }
+    };
+
+    void syncPublicCatalog();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // 2) Role-scoped real-time listeners (orders, users, and pending reviews for Admin)
+  useEffect(() => {
+    if (!authReady) return;
+    const unsubs: Array<() => void> = [];
+
+    const onErr = (op: OperationType, path: string) => (err: unknown) => {
+      if (isQuotaExceededError(err)) {
+        setCloudQuotaExceeded(true);
+        setCloudConnected(false);
+        return;
+      }
+      setCloudConnected(false);
+      try {
+        handleFirestoreError(err, op, path);
+      } catch {
+        // Keep cached IndexedDB view alive while offline
+      }
+    };
+
     const mapCloudOrder = (docSnap: { id: string; data: () => Record<string, unknown> }): Order => {
       const d = docSnap.data();
       const rawCreated = d.createdAt as { toDate?: () => Date } | string | undefined;
@@ -661,10 +697,39 @@ export default function App() {
     };
 
     if (isAdmin) {
+      // Load all reviews (including pending) once when Admin signs in
+      void getDocs(query(collection(db, 'reviews'), limit(100)))
+        .then(async (snap) => {
+          const items: Review[] = snap.docs
+            .map((docSnap) => {
+              const row = docSnap.data();
+              return {
+                id: docSnap.id,
+                name: String(row.name || 'Customer'),
+                rating: Number(row.rating ?? 5),
+                date: String(row.date || ''),
+                status:
+                  row.status === 'pending'
+                    ? ('pending' as const)
+                    : ('approved' as const),
+                reply: String(row.reply || ''),
+                comment: String(row.comment || ''),
+              };
+            })
+            .sort(
+              (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+            );
+          setAllReviews(items);
+          await idbReplaceAll('reviews', items).catch(() => undefined);
+        })
+        .catch(onErr(OperationType.LIST, 'reviews'));
+
       unsubs.push(
         onSnapshot(
           query(collection(db, 'orders'), limit(100)),
           async (snap) => {
+            setCloudConnected(true);
+            setCloudQuotaExceeded(false);
             if (snap.empty) return;
             const cloudOrders = snap.docs.map(mapCloudOrder);
             const localOrders = await idbGetAll<Order>('orders').catch(() => []);
@@ -683,7 +748,6 @@ export default function App() {
         )
       );
 
-      // 8. Registered customer accounts (admin only)
       unsubs.push(
         onSnapshot(
           query(collection(db, 'users'), limit(200)),
@@ -1466,6 +1530,12 @@ export default function App() {
         onOpenAuth={() => setAuthOpen(true)}
         onOpenCart={() => setCartOpen(true)}
       />
+
+      {cloudQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-center text-xs text-amber-900 font-medium">
+          Your store data is safe — today&apos;s free database read limit has been reached, so live updates are paused until the daily reset (midnight PT).
+        </div>
+      )}
 
       {/* Main Content */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-24 md:pb-12">
@@ -2442,6 +2512,7 @@ export default function App() {
         visitorsToday={visitorCounts.today}
         visitorsTotal={visitorCounts.total}
         cloudConnected={cloudConnected}
+        cloudQuotaExceeded={cloudQuotaExceeded}
         adminEmail={fbUser?.email}
         onClose={() => setAdminOpen(false)}
         onLogout={handleAdminLogout}

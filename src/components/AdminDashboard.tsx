@@ -55,6 +55,7 @@ import {
   deleteCloudProduct,
   deleteCloudReview,
   deleteCloudUser,
+  isQuotaExceededError,
   saveCloudCategory,
   saveCloudHeroSlide,
   saveCloudProduct,
@@ -90,6 +91,7 @@ interface AdminDashboardProps {
   visitorsToday: number;
   visitorsTotal: number;
   cloudConnected: boolean;
+  cloudQuotaExceeded?: boolean;
   adminEmail?: string | null;
   onClose: () => void;
   onLogout: () => Promise<void>;
@@ -123,6 +125,7 @@ export function AdminDashboard({
   visitorsToday,
   visitorsTotal,
   cloudConnected,
+  cloudQuotaExceeded = false,
   adminEmail,
   onClose,
   onLogout,
@@ -338,8 +341,15 @@ export function AdminDashboard({
     try {
       await task();
       onToast(successMsg, 'success');
-    } catch {
-      onToast('Saved on this device · Cloud sync failed. Check connection.', 'error');
+    } catch (err) {
+      if (isQuotaExceededError(err)) {
+        onToast(
+          'Saved on this device · Daily database quota reached (resets midnight PT).',
+          'error'
+        );
+      } else {
+        onToast('Saved on this device · Cloud sync failed. Check connection.', 'error');
+      }
     }
   };
 
@@ -2570,14 +2580,26 @@ export function AdminDashboard({
                   </div>
                   <span
                     className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border ${
-                      cloudConnected
+                      cloudQuotaExceeded
+                        ? 'bg-amber-50 text-amber-900 border-amber-300'
+                        : cloudConnected
                         ? 'bg-sage/10 text-sage border-sage/30'
                         : 'bg-amber-50 text-amber-800 border-amber-200'
                     }`}
                   >
-                    {cloudConnected ? 'Live sync active' : 'Connecting...'}
+                    {cloudQuotaExceeded
+                      ? 'Daily read limit reached'
+                      : cloudConnected
+                      ? 'Live sync active'
+                      : 'Connecting...'}
                   </span>
                 </div>
+
+                {cloudQuotaExceeded && (
+                  <p className="text-xs text-amber-900 bg-amber-50 px-3.5 py-2.5 rounded-xl border border-amber-200 leading-relaxed">
+                    Your logo, products, banners, categories, orders, and customer records are still safely stored in the database. Today&apos;s shared free daily read quota has been reached, so fresh cloud reads will resume automatically after the daily reset (midnight PT).
+                  </p>
+                )}
 
                 {adminEmail && (
                   <p className="text-xs text-tealDeep bg-canvas px-3.5 py-2.5 rounded-xl border border-amber-900/10">

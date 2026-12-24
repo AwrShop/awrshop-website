@@ -10,12 +10,15 @@ import {
   deleteDoc,
   doc,
   getDoc,
-  getDocFromServer,
   getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   serverTimestamp,
   setDoc,
   updateDoc,
   writeBatch,
+  type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import type {
@@ -30,7 +33,24 @@ import type {
 } from '../types';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+function createFirestoreInstance(): Firestore {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 
 export const ADMIN_EMAIL = 'vivibazar23@gmail.com';
@@ -87,6 +107,22 @@ export function handleFirestoreError(
   };
   console.error('Firestore Error:', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
+}
+
+export function isQuotaExceededError(error: unknown): boolean {
+  if (!error) return false;
+  const code =
+    typeof error === 'object' && 'code' in error
+      ? String((error as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  const msg = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return (
+    code.includes('resource-exhausted') ||
+    msg.includes('resource-exhausted') ||
+    msg.includes('quota limit exceeded') ||
+    msg.includes('quota exceeded') ||
+    msg.includes('429')
+  );
 }
 
 export function isFirebaseAdminEmailVerified(user: User | null): boolean {
@@ -283,19 +319,17 @@ export async function saveCloudUserAddress(
   }
 }
 
-async function testConnection() {
+// Version bump lets public storefronts check just 1 doc (siteSettings/main)
+// instead of re-downloading every product/banner/category on every page load.
+async function bumpCatalogVersion(): Promise<void> {
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message.includes('the client is offline')
-    ) {
-      console.error('Please check your Firebase configuration.');
-    }
+    await updateDoc(doc(db, 'siteSettings', SITE_SETTINGS_DOC_ID), {
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-fatal if siteSettings/main doesn't exist yet or quota reached
   }
 }
-void testConnection();
 
 const clampStr = (val: string | undefined, max: number): string =>
   String(val ?? '').slice(0, max);
@@ -454,6 +488,7 @@ export async function saveCloudHeroSlide(slide: HeroSlide): Promise<void> {
   const { id, payload } = sanitizeHeroSlidePayload(slide);
   try {
     await setDoc(doc(db, 'heroSlides', id), payload);
+    await bumpCatalogVersion();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `heroSlides/${id}`);
   }
@@ -463,6 +498,7 @@ export async function deleteCloudHeroSlide(slideId: string): Promise<void> {
   const id = safeId(slideId);
   try {
     await deleteDoc(doc(db, 'heroSlides', id));
+    await bumpCatalogVersion();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `heroSlides/${id}`);
   }
@@ -472,6 +508,7 @@ export async function saveCloudAdBanner(banner: AdBanner): Promise<void> {
   const { id, payload } = sanitizeAdBannerPayload(banner);
   try {
     await setDoc(doc(db, 'adBanners', id), payload);
+    await bumpCatalogVersion();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `adBanners/${id}`);
   }
@@ -481,6 +518,7 @@ export async function saveCloudCategory(cat: Category): Promise<void> {
   const { id, payload } = sanitizeCategoryPayload(cat);
   try {
     await setDoc(doc(db, 'categories', id), payload);
+    await bumpCatalogVersion();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `categories/${id}`);
   }
@@ -490,6 +528,7 @@ export async function deleteCloudCategory(catId: string): Promise<void> {
   const id = safeId(catId);
   try {
     await deleteDoc(doc(db, 'categories', id));
+    await bumpCatalogVersion();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `categories/${id}`);
   }
@@ -499,6 +538,7 @@ export async function saveCloudProduct(prod: Product): Promise<void> {
   const { id, payload } = sanitizeProductPayload(prod);
   try {
     await setDoc(doc(db, 'products', id), payload);
+    await bumpCatalogVersion();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `products/${id}`);
   }
@@ -508,6 +548,7 @@ export async function deleteCloudProduct(prodId: string): Promise<void> {
   const id = safeId(prodId);
   try {
     await deleteDoc(doc(db, 'products', id));
+    await bumpCatalogVersion();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `products/${id}`);
   }
@@ -517,6 +558,7 @@ export async function saveCloudReview(rev: Review): Promise<void> {
   const { id, payload } = sanitizeReviewPayload(rev);
   try {
     await setDoc(doc(db, 'reviews', id), payload);
+    await bumpCatalogVersion();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `reviews/${id}`);
   }
@@ -526,6 +568,7 @@ export async function deleteCloudReview(revId: string): Promise<void> {
   const id = safeId(revId);
   try {
     await deleteDoc(doc(db, 'reviews', id));
+    await bumpCatalogVersion();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `reviews/${id}`);
   }
@@ -764,7 +807,8 @@ export async function seedCloudCatalogIfMissing(data: {
 }): Promise<boolean> {
   try {
     const snap = await getDoc(doc(db, 'siteSettings', SITE_SETTINGS_DOC_ID));
-    if (snap.exists()) return false;
+    // Never risk overwriting real server data when reading from an empty offline cache
+    if (snap.exists() || snap.metadata?.fromCache) return false;
     await syncFullCatalogToCloud(data);
     return true;
   } catch (error) {
