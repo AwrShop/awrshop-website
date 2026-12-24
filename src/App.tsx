@@ -114,6 +114,7 @@ export default function App() {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
     null
   );
+  const [selectedSubcategory, setSelectedSubcategory] = useState<string>('__ALL__');
   const [searchQuery, setSearchQuery] = useState('');
   const [heroIndex, setHeroIndex] = useState(0);
 
@@ -283,9 +284,11 @@ export default function App() {
 
         await reloadState();
 
-        // Handle deep link from shared product URL (?product=<id>)
+        // Handle deep link from shared product URL (?product=<id> or /p/<id>)
         const params = new URLSearchParams(window.location.search);
-        const sharedId = params.get('product');
+        const pathMatch = window.location.pathname.match(/^\/p\/([^/]+)/);
+        const sharedId =
+          params.get('product') || (pathMatch ? decodeURIComponent(pathMatch[1]) : '');
         if (sharedId && mounted) {
           const allProds = await idbGetAll<Product>('products');
           const match = allProds.find((item) => item.id === sharedId);
@@ -369,6 +372,9 @@ export default function App() {
             whatsappNumber: liveWa,
             dialerNumber: liveDialer,
             deliveryCharge: Number(d.deliveryCharge ?? SEED_SETTINGS.deliveryCharge),
+            freeDeliveryThreshold: Number(
+              d.freeDeliveryThreshold ?? SEED_SETTINGS.freeDeliveryThreshold ?? 299
+            ),
             upiOwnerName: String(d.upiOwnerName ?? SEED_SETTINGS.upiOwnerName),
             upiId: String(d.upiId ?? SEED_SETTINGS.upiId),
             upiQrImage:
@@ -514,10 +520,11 @@ export default function App() {
           setProducts(items);
           await idbReplaceAll('products', items).catch(() => undefined);
 
-          // Resolve ?product= deep link from live catalog
-          const sharedId = new URLSearchParams(window.location.search).get(
-            'product'
-          );
+          // Resolve ?product= or /p/:id deep link from live catalog
+          const pathMatch = window.location.pathname.match(/^\/p\/([^/]+)/);
+          const sharedId =
+            new URLSearchParams(window.location.search).get('product') ||
+            (pathMatch ? decodeURIComponent(pathMatch[1]) : '');
           if (sharedId) {
             const found = items.find((item) => item.id === sharedId);
             if (found) setSelectedProduct(found);
@@ -707,6 +714,7 @@ export default function App() {
 
   const handleNavigate = (view: ActiveView) => {
     setSelectedCategoryId(null);
+    setSelectedSubcategory('__ALL__');
     setNavHighlight(view);
     if (view === 'category') {
       setActiveView('home');
@@ -724,6 +732,7 @@ export default function App() {
 
   const openCategory = (catId: string) => {
     setSelectedCategoryId(catId);
+    setSelectedSubcategory('__ALL__');
     setNavHighlight('category');
     setActiveView('category');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -959,6 +968,9 @@ export default function App() {
     setSelectedProduct(null);
     const url = new URL(window.location.href);
     url.searchParams.delete('product');
+    if (url.pathname.startsWith('/p/')) {
+      url.pathname = '/';
+    }
     window.history.replaceState({}, '', url.toString());
   };
 
@@ -1096,24 +1108,10 @@ export default function App() {
                       >
                         <img
                           src={slide.image}
-                          alt={slide.title || 'Featured Banner'}
+                          alt={slide.title || 'Banner'}
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                         />
-                        {(slide.title || slide.subtitle) && (
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent flex flex-col justify-end p-5 sm:p-8 text-white">
-                            {slide.title && (
-                              <h1 className="font-display text-2xl sm:text-4xl font-bold max-w-xl leading-tight">
-                                {slide.title}
-                              </h1>
-                            )}
-                            {slide.subtitle && (
-                              <p className="text-xs sm:text-sm text-white/90 mt-1.5 max-w-md line-clamp-2">
-                                {slide.subtitle}
-                              </p>
-                            )}
-                          </div>
-                        )}
                       </button>
                     ))}
                   </div>
@@ -1373,34 +1371,166 @@ export default function App() {
           </div>
         )}
 
-        {/* Category Detail View */}
-        {activeView === 'category' && selectedCategoryObj && (
-          <div className="space-y-5 fade-in">
-            <div className="flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => handleNavigate('home')}
-                className="text-xs sm:text-sm font-semibold text-tealDeep flex items-center gap-1 hover:underline cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-                Back to Home
-              </button>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-tealDeep">
-                {selectedCategoryObj.name}
-              </h2>
-              <span className="w-16" />
+        {/* Category Detail View (shows all subcategories separately) */}
+        {activeView === 'category' && selectedCategoryObj && (() => {
+          const definedSubs = Array.isArray(selectedCategoryObj.subcategories)
+            ? selectedCategoryObj.subcategories.filter(Boolean)
+            : [];
+          const productSubs = categoryProducts
+            .map((p) => (p.subcategory || '').trim())
+            .filter(Boolean);
+          const allSubNames = Array.from(new Set([...definedSubs, ...productSubs]));
+          const hasSubcategories = allSubNames.length > 0;
+          const otherItems = categoryProducts.filter(
+            (p) => !(p.subcategory || '').trim()
+          );
+          const filteredBySub =
+            selectedSubcategory === '__ALL__'
+              ? categoryProducts
+              : selectedSubcategory === '__OTHER__'
+              ? otherItems
+              : categoryProducts.filter(
+                  (p) => (p.subcategory || '').trim() === selectedSubcategory
+                );
+
+          return (
+            <div className="space-y-6 fade-in">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('home')}
+                  className="text-xs sm:text-sm font-semibold text-tealDeep flex items-center gap-1 hover:underline cursor-pointer shrink-0"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  Back to Home
+                </button>
+                <h2 className="font-display text-2xl sm:text-3xl font-bold text-tealDeep text-center truncate">
+                  {selectedCategoryObj.name}
+                </h2>
+                <span className="w-16 shrink-0" />
+              </div>
+
+              {/* Subcategory selector strip */}
+              {hasSubcategories && (
+                <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSubcategory('__ALL__')}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap border transition cursor-pointer ${
+                      selectedSubcategory === '__ALL__'
+                        ? 'bg-tealDeep text-white border-tealDeep shadow-sm'
+                        : 'bg-white text-tealDeep border-amber-900/15 hover:bg-canvas'
+                    }`}
+                  >
+                    All ({categoryProducts.length})
+                  </button>
+                  {allSubNames.map((sub) => {
+                    const count = categoryProducts.filter(
+                      (p) => (p.subcategory || '').trim() === sub
+                    ).length;
+                    return (
+                      <button
+                        key={sub}
+                        type="button"
+                        onClick={() => setSelectedSubcategory(sub)}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap border transition cursor-pointer ${
+                          selectedSubcategory === sub
+                            ? 'bg-tealDeep text-white border-tealDeep shadow-sm'
+                            : 'bg-white text-tealDeep border-amber-900/15 hover:bg-canvas'
+                        }`}
+                      >
+                        {sub} ({count})
+                      </button>
+                    );
+                  })}
+                  {otherItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSubcategory('__OTHER__')}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap border transition cursor-pointer ${
+                        selectedSubcategory === '__OTHER__'
+                          ? 'bg-tealDeep text-white border-tealDeep shadow-sm'
+                          : 'bg-white text-tealDeep border-amber-900/15 hover:bg-canvas'
+                      }`}
+                    >
+                      Other ({otherItems.length})
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {categoryProducts.length === 0 ? (
+                <div className="bg-surface rounded-2xl p-10 text-center text-muted text-sm shadow-card">
+                  No products in this category yet.
+                </div>
+              ) : selectedSubcategory !== '__ALL__' ? (
+                filteredBySub.length === 0 ? (
+                  <div className="bg-surface rounded-2xl p-10 text-center text-muted text-sm shadow-card">
+                    No products in &ldquo;
+                    {selectedSubcategory === '__OTHER__'
+                      ? 'Other'
+                      : selectedSubcategory}
+                    &rdquo; yet.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 justify-items-center">
+                    {filteredBySub.map(renderProductCard)}
+                  </div>
+                )
+              ) : hasSubcategories ? (
+                <div className="space-y-8">
+                  {allSubNames.map((sub) => {
+                    const subItems = categoryProducts.filter(
+                      (p) => (p.subcategory || '').trim() === sub
+                    );
+                    if (subItems.length === 0) return null;
+                    return (
+                      <section key={sub} className="space-y-3">
+                        <div className="flex items-end justify-between border-b border-amber-900/10 pb-1.5">
+                          <h3 className="font-display text-xl sm:text-2xl font-bold text-tealDeep">
+                            {sub}{' '}
+                            <span className="text-xs font-sans font-semibold text-muted">
+                              ({subItems.length})
+                            </span>
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedSubcategory(sub)}
+                            className="text-xs font-semibold text-terracotta hover:underline cursor-pointer"
+                          >
+                            View only
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 justify-items-center">
+                          {subItems.map(renderProductCard)}
+                        </div>
+                      </section>
+                    );
+                  })}
+                  {otherItems.length > 0 && (
+                    <section className="space-y-3">
+                      <div className="flex items-end justify-between border-b border-amber-900/10 pb-1.5">
+                        <h3 className="font-display text-xl sm:text-2xl font-bold text-tealDeep">
+                          Other Items{' '}
+                          <span className="text-xs font-sans font-semibold text-muted">
+                            ({otherItems.length})
+                          </span>
+                        </h3>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 justify-items-center">
+                        {otherItems.map(renderProductCard)}
+                      </div>
+                    </section>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 justify-items-center">
+                  {categoryProducts.map(renderProductCard)}
+                </div>
+              )}
             </div>
-            {categoryProducts.length === 0 ? (
-              <div className="bg-surface rounded-2xl p-10 text-center text-muted text-sm shadow-card">
-                No products in this category yet.
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 justify-items-center">
-                {categoryProducts.map(renderProductCard)}
-              </div>
-            )}
-          </div>
-        )}
+          );
+        })()}
 
         {/* Search View */}
         {activeView === 'search' && (

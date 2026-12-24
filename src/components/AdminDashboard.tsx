@@ -127,6 +127,7 @@ export function AdminDashboard({
     brandName: settings.brandName,
     whatsappNumber: settings.whatsappNumber || settings.dialerNumber || '9059085972',
     deliveryCharge: settings.deliveryCharge,
+    freeDeliveryThreshold: settings.freeDeliveryThreshold ?? 299,
     footerText: settings.footerText,
     tagline: settings.tagline,
     facebook: settings.socials?.facebook || '',
@@ -178,6 +179,19 @@ export function AdminDashboard({
   const [cloudBusy, setCloudBusy] = useState(false);
   const [lastCompressInfo, setLastCompressInfo] = useState('');
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+  const [showClosedOrders, setShowClosedOrders] = useState(false);
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderFilterDate, setOrderFilterDate] = useState('');
+  const [orderFilterMonth, setOrderFilterMonth] = useState('');
+  const [orderMinAmount, setOrderMinAmount] = useState('');
+  const [orderMaxAmount, setOrderMaxAmount] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState<{
+    label: string;
+    itemType: string;
+    step: 1 | 2;
+    action: () => Promise<void>;
+  } | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
 
   const refreshStorage = async () => {
     const report = await measureAwrShopStorage();
@@ -195,6 +209,7 @@ export function AdminDashboard({
       brandName: settings.brandName,
       whatsappNumber: settings.whatsappNumber || settings.dialerNumber || '9059085972',
       deliveryCharge: settings.deliveryCharge,
+      freeDeliveryThreshold: settings.freeDeliveryThreshold ?? 299,
       footerText: settings.footerText,
       tagline: settings.tagline,
       facebook: settings.socials?.facebook || '',
@@ -315,6 +330,7 @@ export function AdminDashboard({
       whatsappNumber: cleanPhone,
       dialerNumber: cleanPhone,
       deliveryCharge: Number(genForm.deliveryCharge || 0),
+      freeDeliveryThreshold: Math.max(0, Number(genForm.freeDeliveryThreshold ?? 299)),
       footerText: genForm.footerText.trim(),
       tagline: genForm.tagline.trim(),
       upiOwnerName: genForm.upiOwnerName.trim(),
@@ -343,7 +359,7 @@ export function AdminDashboard({
     }
     const slide: HeroSlide = {
       id: existing ? existing.id : 'hero-' + Date.now(),
-      title: existing?.title || 'Featured Banner',
+      title: existing?.title && existing.title !== 'Featured Banner' ? existing.title : '',
       subtitle: existing?.subtitle || '',
       linkUrl: heroLink.trim(),
       order: existing ? existing.order ?? 0 : heroSlides.length,
@@ -751,6 +767,7 @@ export function AdminDashboard({
                   </label>
                   <input
                     type="number"
+                    min={0}
                     value={genForm.deliveryCharge}
                     onChange={(e) =>
                       setGenForm({
@@ -760,6 +777,26 @@ export function AdminDashboard({
                     }
                     className="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm"
                   />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-tealDeep">
+                    Free Delivery Above (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={genForm.freeDeliveryThreshold}
+                    onChange={(e) =>
+                      setGenForm({
+                        ...genForm,
+                        freeDeliveryThreshold: Number(e.target.value),
+                      })
+                    }
+                    className="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-sm"
+                  />
+                  <p className="text-[10px] text-muted mt-1">
+                    Orders at or above this amount get FREE delivery. Set 0 to always charge delivery.
+                  </p>
                 </div>
                 <div>
                   <label className="text-xs font-bold text-tealDeep">
@@ -1008,14 +1045,21 @@ export function AdminDashboard({
                       </button>
                       <button
                         type="button"
-                        onClick={async () => {
-                          await idbDelete('heroSlides', h.id);
-                          await onReload();
-                          await runCloudTask(
-                            () => deleteCloudHeroSlide(h.id),
-                            'Banner removed & synced live'
-                          );
-                        }}
+                        onClick={() =>
+                          setConfirmDelete({
+                            itemType: 'Banner',
+                            label: `Banner ${idx + 1}`,
+                            step: 1,
+                            action: async () => {
+                              await idbDelete('heroSlides', h.id);
+                              await onReload();
+                              await runCloudTask(
+                                () => deleteCloudHeroSlide(h.id),
+                                'Banner removed & synced live'
+                              );
+                            },
+                          })
+                        }
                         className="p-1.5 text-terracotta hover:bg-red-50 rounded-lg cursor-pointer"
                         aria-label="Delete banner"
                       >
@@ -1171,14 +1215,21 @@ export function AdminDashboard({
                         </button>
                         <button
                           type="button"
-                          onClick={async () => {
-                            await idbDelete('categories', c.id);
-                            await onReload();
-                            await runCloudTask(
-                              () => deleteCloudCategory(c.id),
-                              'Category deleted & synced live'
-                            );
-                          }}
+                          onClick={() =>
+                            setConfirmDelete({
+                              itemType: 'Category',
+                              label: c.name,
+                              step: 1,
+                              action: async () => {
+                                await idbDelete('categories', c.id);
+                                await onReload();
+                                await runCloudTask(
+                                  () => deleteCloudCategory(c.id),
+                                  'Category deleted & synced live'
+                                );
+                              },
+                            })
+                          }
                           className="p-1.5 text-terracotta hover:bg-red-50 rounded-lg cursor-pointer"
                           aria-label="Delete"
                         >
@@ -1212,7 +1263,14 @@ export function AdminDashboard({
                             </button>
                             <button
                               type="button"
-                              onClick={() => deleteSub(c, si)}
+                              onClick={() =>
+                                setConfirmDelete({
+                                  itemType: 'Sub-category',
+                                  label: `${sub} (from ${c.name})`,
+                                  step: 1,
+                                  action: () => deleteSub(c, si),
+                                })
+                              }
                               className="text-terracotta cursor-pointer"
                               aria-label="Remove"
                             >
@@ -1417,14 +1475,21 @@ export function AdminDashboard({
                     </button>
                     <button
                       type="button"
-                      onClick={async () => {
-                        await idbDelete('products', p.id);
-                        await onReload();
-                        await runCloudTask(
-                          () => deleteCloudProduct(p.id),
-                          'Product deleted & synced live'
-                        );
-                      }}
+                      onClick={() =>
+                        setConfirmDelete({
+                          itemType: 'Product',
+                          label: p.title,
+                          step: 1,
+                          action: async () => {
+                            await idbDelete('products', p.id);
+                            await onReload();
+                            await runCloudTask(
+                              () => deleteCloudProduct(p.id),
+                              'Product deleted & synced live'
+                            );
+                          },
+                        })
+                      }
                       className="p-2 text-terracotta hover:bg-red-50 rounded-lg cursor-pointer"
                       aria-label="Delete product"
                     >
@@ -1495,15 +1560,23 @@ export function AdminDashboard({
                       </button>
                       <button
                         type="button"
-                        onClick={async () => {
-                          await idbDelete('reviews', r.id);
-                          await onReload();
-                          await runCloudTask(
-                            () => deleteCloudReview(r.id),
-                            'Review deleted & synced live'
-                          );
-                        }}
+                        onClick={() =>
+                          setConfirmDelete({
+                            itemType: 'Review',
+                            label: `review by ${r.name}`,
+                            step: 1,
+                            action: async () => {
+                              await idbDelete('reviews', r.id);
+                              await onReload();
+                              await runCloudTask(
+                                () => deleteCloudReview(r.id),
+                                'Review deleted & synced live'
+                              );
+                            },
+                          })
+                        }
                         className="p-1.5 text-terracotta hover:bg-red-50 rounded-lg cursor-pointer"
+                        aria-label="Delete review"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1572,17 +1645,148 @@ export function AdminDashboard({
           )}
 
           {/* Tab 6: Orders */}
-          {tab === 'orders' && (
+          {tab === 'orders' && (() => {
+            const isClosedStatus = (st: Order['status']) =>
+              st === 'Delivered' || st === 'Cancelled';
+            const openOrders = orders.filter((o) => !isClosedStatus(o.status));
+            const closedOrders = orders.filter((o) => isClosedStatus(o.status));
+            const baseList = showClosedOrders ? closedOrders : openOrders;
+
+            const nameQ = orderSearch.trim().toLowerCase();
+            const minAmt = orderMinAmount.trim() !== '' ? Number(orderMinAmount) : null;
+            const maxAmt = orderMaxAmount.trim() !== '' ? Number(orderMaxAmount) : null;
+            const hasActiveFilters = Boolean(
+              nameQ || orderFilterDate || orderFilterMonth || minAmt !== null || maxAmt !== null
+            );
+
+            const filteredOrders = baseList.filter((o) => {
+              const isoDate = String(o.createdAt || '').split('T')[0];
+              const isoMonth = isoDate.slice(0, 7);
+              if (nameQ) {
+                const hay = `${o.customerName || ''} ${o.mobile || ''} ${o.id || ''} ${o.paymentMethod || ''}`.toLowerCase();
+                if (!hay.includes(nameQ)) return false;
+              }
+              if (orderFilterDate && isoDate !== orderFilterDate) return false;
+              if (orderFilterMonth && isoMonth !== orderFilterMonth) return false;
+              if (minAmt !== null && !Number.isNaN(minAmt) && Number(o.total) < minAmt) return false;
+              if (maxAmt !== null && !Number.isNaN(maxAmt) && Number(o.total) > maxAmt) return false;
+              return true;
+            });
+
+            return (
             <div className="max-w-4xl space-y-4">
-              <h3 className="font-display text-2xl font-bold text-tealDeep">
-                Customer Orders ({orders.length})
-              </h3>
-              {orders.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-display text-2xl font-bold text-tealDeep">
+                  {showClosedOrders
+                    ? `Closed Orders (${filteredOrders.length})`
+                    : `Active Orders (${filteredOrders.length})`}
+                </h3>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowClosedOrders(false)}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                      !showClosedOrders
+                        ? 'bg-tealDeep text-white border-tealDeep shadow-sm'
+                        : 'bg-white text-tealDeep border-amber-900/15 hover:bg-canvas'
+                    }`}
+                  >
+                    Active ({openOrders.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowClosedOrders(true)}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                      showClosedOrders
+                        ? 'bg-tealDeep text-white border-tealDeep shadow-sm'
+                        : 'bg-white text-tealDeep border-amber-900/15 hover:bg-canvas'
+                    }`}
+                  >
+                    Closed Orders ({closedOrders.length})
+                  </button>
+                </div>
+              </div>
+
+              {/* Filter Bar: Name, Date, Month, Amount */}
+              <div className="bg-white rounded-2xl p-3.5 shadow-card border border-amber-900/10 space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                  <input
+                    type="text"
+                    value={orderSearch}
+                    onChange={(e) => setOrderSearch(e.target.value)}
+                    placeholder="Name, phone or #ID"
+                    className="px-3 py-2 rounded-xl bg-canvas border border-amber-900/15 text-xs focus:outline-none focus:border-tealDeep"
+                  />
+                  <input
+                    type="date"
+                    value={orderFilterDate}
+                    onChange={(e) => {
+                      setOrderFilterDate(e.target.value);
+                      if (e.target.value) setOrderFilterMonth('');
+                    }}
+                    aria-label="Filter by date"
+                    className="px-3 py-2 rounded-xl bg-canvas border border-amber-900/15 text-xs focus:outline-none focus:border-tealDeep"
+                  />
+                  <input
+                    type="month"
+                    value={orderFilterMonth}
+                    onChange={(e) => {
+                      setOrderFilterMonth(e.target.value);
+                      if (e.target.value) setOrderFilterDate('');
+                    }}
+                    aria-label="Filter by month"
+                    className="px-3 py-2 rounded-xl bg-canvas border border-amber-900/15 text-xs focus:outline-none focus:border-tealDeep"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    value={orderMinAmount}
+                    onChange={(e) => setOrderMinAmount(e.target.value)}
+                    placeholder="Min ₹ amount"
+                    className="px-3 py-2 rounded-xl bg-canvas border border-amber-900/15 text-xs focus:outline-none focus:border-tealDeep"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    value={orderMaxAmount}
+                    onChange={(e) => setOrderMaxAmount(e.target.value)}
+                    placeholder="Max ₹ amount"
+                    className="px-3 py-2 rounded-xl bg-canvas border border-amber-900/15 text-xs focus:outline-none focus:border-tealDeep"
+                  />
+                </div>
+                {hasActiveFilters && (
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-muted">
+                      Showing {filteredOrders.length} of {baseList.length}{' '}
+                      {showClosedOrders ? 'closed' : 'active'} orders
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrderSearch('');
+                        setOrderFilterDate('');
+                        setOrderFilterMonth('');
+                        setOrderMinAmount('');
+                        setOrderMaxAmount('');
+                      }}
+                      className="font-semibold text-terracotta hover:underline cursor-pointer"
+                    >
+                      Clear filters
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {filteredOrders.length === 0 ? (
                 <div className="bg-white rounded-2xl p-8 text-center text-muted text-sm shadow-card">
-                  No orders yet.
+                  {hasActiveFilters
+                    ? 'No orders match your selected filters.'
+                    : showClosedOrders
+                    ? 'No delivered or cancelled orders yet.'
+                    : 'All active orders are completed! Click Closed Orders to view delivered & cancelled orders.'}
                 </div>
               ) : (
-                orders.map((o) => {
+                filteredOrders.map((o) => {
                   const isOpen = expandedOrderId === o.id;
                   const itemsList = Array.isArray(o.items) ? o.items : [];
                   const pmLower = String(o.paymentMethod || '').toLowerCase();
@@ -1742,7 +1946,8 @@ export function AdminDashboard({
                 })
               )}
             </div>
-          )}
+            );
+          })()}
 
           {/* Tab 7: Pages */}
           {tab === 'pages' && (
@@ -1874,6 +2079,89 @@ export function AdminDashboard({
           )}
         </div>
       </div>
+
+      {/* Double Confirmation Delete Modal */}
+      {confirmDelete && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+            onClick={() => !deletingBusy && setConfirmDelete(null)}
+          />
+          <div className="relative w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl border border-amber-900/10 space-y-4 fade-in">
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-terracotta">
+                {confirmDelete.step === 1
+                  ? 'Confirmation 1 of 2'
+                  : 'Final Confirmation (2 of 2)'}
+              </p>
+              <h4 className="font-display text-xl font-bold text-ink">
+                {confirmDelete.step === 1
+                  ? `Delete ${confirmDelete.itemType}?`
+                  : 'Are you absolutely sure?'}
+              </h4>
+              <p className="text-xs text-muted leading-relaxed">
+                {confirmDelete.step === 1 ? (
+                  <>
+                    You are about to delete{' '}
+                    <strong className="text-ink">{confirmDelete.label}</strong>.
+                    Click &ldquo;Yes, Continue&rdquo; to confirm again.
+                  </>
+                ) : (
+                  <>
+                    This will permanently delete{' '}
+                    <strong className="text-ink">{confirmDelete.label}</strong>{' '}
+                    from your live store on every mobile &amp; desktop. This cannot be undone.
+                  </>
+                )}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={deletingBusy}
+                onClick={() => setConfirmDelete(null)}
+                className="py-2.5 rounded-xl bg-canvas border border-amber-900/15 text-xs font-semibold text-tealDeep hover:bg-amber-50 cursor-pointer disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              {confirmDelete.step === 1 ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setConfirmDelete((prev) =>
+                      prev ? { ...prev, step: 2 } : null
+                    )
+                  }
+                  className="py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  Yes, Continue
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={deletingBusy}
+                  onClick={async () => {
+                    setDeletingBusy(true);
+                    try {
+                      await confirmDelete.action();
+                    } finally {
+                      setDeletingBusy(false);
+                      setConfirmDelete(null);
+                    }
+                  }}
+                  className="py-2.5 rounded-xl bg-terracotta hover:bg-terracotta/90 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {deletingBusy ? 'Deleting...' : 'Confirm Delete'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

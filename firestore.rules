@@ -71,7 +71,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'brandName', 'tagline', 'logo', 'whatsappNumber', 'dialerNumber',
-          'deliveryCharge', 'upiOwnerName', 'upiId', 'upiQrImage', 'footerText',
+          'deliveryCharge', 'freeDeliveryThreshold', 'upiOwnerName', 'upiId', 'upiQrImage', 'footerText',
           'socials', 'pages', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -81,6 +81,7 @@ service cloud.firestore {
         && data.whatsappNumber is string && data.whatsappNumber.size() <= 24
         && data.dialerNumber is string && data.dialerNumber.size() <= 24
         && data.deliveryCharge is number && data.deliveryCharge >= 0 && data.deliveryCharge <= 100000
+        && (!('freeDeliveryThreshold' in data) || (data.freeDeliveryThreshold is number && data.freeDeliveryThreshold >= 0 && data.freeDeliveryThreshold <= 1000000))
         && data.upiOwnerName is string && data.upiOwnerName.size() <= 100
         && data.upiId is string && data.upiId.size() <= 100
         && data.upiQrImage is string && data.upiQrImage.size() <= 120000
@@ -205,7 +206,7 @@ service cloud.firestore {
       allow create: if isAdmin() && isValidId(settingId) && isValidSiteSettings(incoming()) && incoming().id == settingId;
       allow update: if isAdmin() && isValidId(settingId) && isValidSiteSettings(incoming()) && incoming().id == existing().id && incoming().diff(existing()).affectedKeys().hasOnly([
         'brandName', 'tagline', 'logo', 'whatsappNumber', 'dialerNumber',
-        'deliveryCharge', 'upiOwnerName', 'upiId', 'upiQrImage', 'footerText',
+        'deliveryCharge', 'freeDeliveryThreshold', 'upiOwnerName', 'upiId', 'upiQrImage', 'footerText',
         'socials', 'pages', 'updatedAt'
       ]);
       allow delete: if isAdmin() && isValidId(settingId);

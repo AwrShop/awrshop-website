@@ -139,6 +139,7 @@ export const SEED_SETTINGS: SiteSettings = {
   whatsappNumber: '9059085972',
   dialerNumber: '9059085972',
   deliveryCharge: 30,
+  freeDeliveryThreshold: 299,
   upiOwnerName: 'AwrShop Store Owner',
   upiId: DEFAULT_UPI_ID,
   upiQrImage: DEFAULT_UPI_QR_IMAGE,

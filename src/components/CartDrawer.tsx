@@ -69,7 +69,16 @@ export function CartDrawer({
     (sum, item) => sum + Number(item.price) * Number(item.qty),
     0
   );
-  const delivery = items.length ? Number(settings.deliveryCharge || 0) : 0;
+  const freeThreshold = Number(settings.freeDeliveryThreshold ?? 299);
+  const baseDelivery = Number(settings.deliveryCharge ?? 30);
+  const qualifiesFreeDelivery =
+    items.length > 0 && freeThreshold > 0 && subtotal >= freeThreshold;
+  const delivery =
+    items.length === 0 ? 0 : qualifiesFreeDelivery ? 0 : baseDelivery;
+  const remainingForFree =
+    items.length > 0 && freeThreshold > 0 && !qualifiesFreeDelivery
+      ? freeThreshold - subtotal
+      : 0;
   const total = subtotal + delivery;
 
   const upiIdRaw = (settings.upiId || DEFAULT_UPI_ID).trim();
@@ -137,7 +146,7 @@ export function CartDrawer({
       '',
       divider,
       `Subtotal     : ${formatCurrency(subtotal)}`,
-      `Delivery Fee : ${formatCurrency(delivery)}`,
+      `Delivery Fee : ${qualifiesFreeDelivery ? 'FREE' : formatCurrency(delivery)}`,
       divider,
       `💰 *GRAND TOTAL : ${formatCurrency(total)}*`,
       divider,
@@ -433,8 +442,21 @@ export function CartDrawer({
               </div>
               <div className="flex justify-between text-muted">
                 <span>Delivery</span>
-                <span>{formatCurrency(delivery)}</span>
+                <span className={qualifiesFreeDelivery ? 'font-bold text-sage' : ''}>
+                  {qualifiesFreeDelivery ? 'FREE' : formatCurrency(delivery)}
+                </span>
               </div>
+              {freeThreshold > 0 && (
+                <p
+                  className={`text-[11px] font-medium ${
+                    qualifiesFreeDelivery ? 'text-sage' : 'text-terracotta'
+                  }`}
+                >
+                  {qualifiesFreeDelivery
+                    ? `Free delivery unlocked (orders ${formatCurrency(freeThreshold)}+)`
+                    : `Add ${formatCurrency(remainingForFree)} more for FREE delivery`}
+                </p>
+              )}
               <div className="flex justify-between font-bold text-sm text-tealDeep pt-1 border-t border-amber-900/10">
                 <span>Total</span>
                 <span>{formatCurrency(total)}</span>

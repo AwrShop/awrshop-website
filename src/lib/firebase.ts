@@ -153,6 +153,10 @@ function sanitizeSettingsPayload(s: SiteSettings) {
     whatsappNumber: clampStr(cleanPhone, 24),
     dialerNumber: clampStr(cleanDialer, 24),
     deliveryCharge: Math.max(0, Math.min(100000, Number(s.deliveryCharge || 0))),
+    freeDeliveryThreshold: Math.max(
+      0,
+      Math.min(1000000, Number(s.freeDeliveryThreshold ?? 299))
+    ),
     upiOwnerName: clampStr(s.upiOwnerName, 100),
     upiId: clampStr(s.upiId, 100),
     upiQrImage: clampStr(s.upiQrImage, 120000),

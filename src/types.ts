@@ -32,6 +32,7 @@ export interface SiteSettings {
   whatsappNumber: string;
   dialerNumber: string;
   deliveryCharge: number;
+  freeDeliveryThreshold?: number;
   upiOwnerName: string;
   upiId: string;
   upiQrImage: string;

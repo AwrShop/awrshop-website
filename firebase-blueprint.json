@@ -12,6 +12,7 @@
         "whatsappNumber": { "type": "string", "maxLength": 24 },
         "dialerNumber": { "type": "string", "maxLength": 24 },
         "deliveryCharge": { "type": "number" },
+        "freeDeliveryThreshold": { "type": "number" },
         "upiOwnerName": { "type": "string", "maxLength": 100 },
         "upiId": { "type": "string", "maxLength": 100 },
         "upiQrImage": { "type": "string", "maxLength": 120000 },

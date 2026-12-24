@@ -2,11 +2,8 @@ import type { Product } from '../types';
 import { formatCurrency } from './crypto';
 
 export function getProductShareUrl(productId: string): string {
-  const url = new URL(window.location.href);
-  url.search = '';
-  url.hash = '';
-  url.searchParams.set('product', productId);
-  return url.toString();
+  const origin = window.location.origin;
+  return `${origin}/p/${encodeURIComponent(productId)}`;
 }
 
 export function getProductShareText(
@@ -80,7 +77,9 @@ function drawRoundedRect(
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (!src.startsWith('data:')) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
     img.src = src;

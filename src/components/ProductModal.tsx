@@ -337,7 +337,7 @@ export function ProductModal({
                 <Share2 className="w-4 h-4" />
                 {busyCard
                   ? 'Preparing card...'
-                  : 'Share via Apps (Mobile / Desktop)'}
+                  : 'Share Thumbnail Card (WhatsApp / Apps)'}
               </button>
 
               {/* Social Platform Grid */}
