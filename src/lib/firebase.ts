@@ -25,6 +25,7 @@ import type {
   Product,
   Review,
   SiteSettings,
+  UserRecord,
 } from '../types';
 
 const app = initializeApp(firebaseConfig);
@@ -157,6 +158,11 @@ function sanitizeSettingsPayload(s: SiteSettings) {
       0,
       Math.min(1000000, Number(s.freeDeliveryThreshold ?? 299))
     ),
+    pickupEnabled: s.pickupEnabled !== false,
+    pickupStoreName: clampStr(s.pickupStoreName ?? 'AwrShop Store', 100),
+    pickupAddress: clampStr(s.pickupAddress ?? '', 400),
+    pickupHours: clampStr(s.pickupHours ?? '9:00 AM – 8:00 PM (Daily)', 100),
+    pickupMapUrl: clampStr(s.pickupMapUrl ?? '', 500),
     upiOwnerName: clampStr(s.upiOwnerName, 100),
     upiId: clampStr(s.upiId, 100),
     upiQrImage: clampStr(s.upiQrImage, 120000),
@@ -228,6 +234,7 @@ function sanitizeCategoryPayload(cat: Category) {
       name: clampStr(cat.name.trim() || 'Category', 80),
       image: clampStr(cat.image, 150000),
       subcategories: subs,
+      comingSoon: Boolean(cat.comingSoon),
       order: Math.max(0, Math.min(1000, Number(cat.order ?? 0))),
       updatedAt: serverTimestamp(),
     },
@@ -364,6 +371,83 @@ export async function deleteCloudReview(revId: string): Promise<void> {
   }
 }
 
+export async function saveCloudReviewSubmission(rev: Review): Promise<void> {
+  const id = safeId(rev.id);
+  const payload = {
+    id,
+    name: clampStr(rev.name.trim() || 'Customer', 80),
+    rating: Math.max(1, Math.min(5, Number(rev.rating || 5))),
+    date: clampStr(rev.date || new Date().toISOString().split('T')[0], 24),
+    status: 'pending' as const,
+    reply: '',
+    comment: clampStr(rev.comment.trim() || 'Great!', 600),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'reviews', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `reviews/${id}`);
+  }
+}
+
+export async function saveCloudUser(user: UserRecord): Promise<void> {
+  const cleanMobile = String(user.mobile || user.id || '').replace(/\D/g, '').slice(0, 24);
+  if (cleanMobile.length < 6) return;
+  const payload = {
+    id: cleanMobile,
+    name: clampStr((user.name || 'Customer').trim(), 100),
+    mobile: cleanMobile,
+    passwordHash: clampStr(user.passwordHash, 256),
+    address: clampStr((user.address || '').trim(), 400),
+    createdAt: clampStr(user.createdAt || new Date().toISOString(), 40),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'users', cleanMobile), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `users/${cleanMobile}`);
+  }
+}
+
+export async function deleteCloudUser(userId: string): Promise<void> {
+  const id = safeId(userId);
+  try {
+    await deleteDoc(doc(db, 'users', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users/${id}`);
+  }
+}
+
+export async function deleteCloudOrder(orderId: string): Promise<void> {
+  const id = safeId(orderId);
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'orders', id));
+    batch.delete(doc(db, 'orderStatus', id));
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `orders/${id}`);
+  }
+}
+
+export async function deleteCloudOrdersBulk(orderIds: string[]): Promise<void> {
+  const uniqueIds = Array.from(new Set(orderIds.map((raw) => safeId(raw)).filter(Boolean)));
+  const chunkSize = 200; // 2 deletes per order => <= 400 writes per batch (< 500 limit)
+  try {
+    for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+      const chunk = uniqueIds.slice(i, i + chunkSize);
+      const batch = writeBatch(db);
+      for (const id of chunk) {
+        batch.delete(doc(db, 'orders', id));
+        batch.delete(doc(db, 'orderStatus', id));
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, 'orders_bulk');
+  }
+}
+
 export async function saveCloudOrder(order: Order): Promise<void> {
   const id = safeId(order.id);
   const cleanItems = (order.items || []).slice(0, 50).map((item) => ({
@@ -376,9 +460,11 @@ export async function saveCloudOrder(order: Order): Promise<void> {
   }));
   const payload = {
     id,
+    userMobile: clampStr((order.userMobile || order.mobile || '').trim(), 24),
     customerName: clampStr(order.customerName.trim() || 'Customer', 100),
     mobile: clampStr((order.mobile || '').trim(), 24),
     address: clampStr((order.address || '').trim(), 400),
+    deliveryMode: order.deliveryMode === 'pickup' ? 'pickup' : 'delivery',
     items: cleanItems,
     total: Math.max(0, Math.min(10000000, Number(order.total || 0))),
     paymentMethod: clampStr(order.paymentMethod || 'COD Order', 60),

@@ -5,10 +5,12 @@ import {
   ArrowRight,
   ArrowUp,
   Box,
+  CheckSquare,
   ChevronDown,
   ChevronUp,
   CloudUpload,
   Download,
+  FileSpreadsheet,
   FileText,
   HardDrive,
   Image as ImageIcon,
@@ -19,10 +21,12 @@ import {
   RefreshCw,
   Share2,
   SlidersHorizontal,
+  Square,
   Star,
   Store,
   Trash2,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import type {
@@ -35,6 +39,7 @@ import type {
   Review,
   SiteSettings,
   StorageReport,
+  UserRecord,
 } from '../types';
 import { formatBytes, formatCurrency } from '../lib/crypto';
 import { COMPRESS_PRESETS, compressImageToKB } from '../lib/imageCompressor';
@@ -45,8 +50,11 @@ import {
 import {
   deleteCloudCategory,
   deleteCloudHeroSlide,
+  deleteCloudOrder,
+  deleteCloudOrdersBulk,
   deleteCloudProduct,
   deleteCloudReview,
+  deleteCloudUser,
   saveCloudCategory,
   saveCloudHeroSlide,
   saveCloudProduct,
@@ -62,6 +70,7 @@ import {
   DEFAULT_UPI_QR_SVG,
 } from '../lib/seedData';
 import {
+  idbClear,
   idbDelete,
   idbPut,
   idbReplaceAll,
@@ -77,6 +86,7 @@ interface AdminDashboardProps {
   products: Product[];
   allReviews: Review[];
   orders: Order[];
+  users: UserRecord[];
   visitorsToday: number;
   visitorsTotal: number;
   cloudConnected: boolean;
@@ -95,6 +105,7 @@ const SIDEBAR_TABS: { key: AdminTab; label: string; Icon: typeof Box }[] = [
   { key: 'products', label: 'Products', Icon: Box },
   { key: 'reviews', label: 'Reviews', Icon: Star },
   { key: 'orders', label: 'Orders', Icon: Receipt },
+  { key: 'users', label: 'Users', Icon: Users },
   { key: 'pages', label: 'Store Pages', Icon: FileText },
   { key: 'cloud', label: 'Cloud Sync', Icon: CloudUpload },
 ];
@@ -108,6 +119,7 @@ export function AdminDashboard({
   products,
   allReviews,
   orders,
+  users,
   visitorsToday,
   visitorsTotal,
   cloudConnected,
@@ -128,6 +140,11 @@ export function AdminDashboard({
     whatsappNumber: settings.whatsappNumber || settings.dialerNumber || '9059085972',
     deliveryCharge: settings.deliveryCharge,
     freeDeliveryThreshold: settings.freeDeliveryThreshold ?? 299,
+    pickupEnabled: settings.pickupEnabled !== false,
+    pickupStoreName: settings.pickupStoreName || settings.brandName || 'AwrShop Store',
+    pickupAddress: settings.pickupAddress || '',
+    pickupHours: settings.pickupHours || '9:00 AM – 8:00 PM (Daily)',
+    pickupMapUrl: settings.pickupMapUrl || '',
     footerText: settings.footerText,
     tagline: settings.tagline,
     facebook: settings.socials?.facebook || '',
@@ -151,6 +168,7 @@ export function AdminDashboard({
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [catName, setCatName] = useState('');
   const [catImage, setCatImage] = useState('');
+  const [catComingSoon, setCatComingSoon] = useState(false);
   const [subParentCat, setSubParentCat] = useState(categories[0]?.id || '');
   const [subName, setSubName] = useState('');
 
@@ -185,6 +203,7 @@ export function AdminDashboard({
   const [orderFilterMonth, setOrderFilterMonth] = useState('');
   const [orderMinAmount, setOrderMinAmount] = useState('');
   const [orderMaxAmount, setOrderMaxAmount] = useState('');
+  const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [confirmDelete, setConfirmDelete] = useState<{
     label: string;
     itemType: string;
@@ -210,6 +229,11 @@ export function AdminDashboard({
       whatsappNumber: settings.whatsappNumber || settings.dialerNumber || '9059085972',
       deliveryCharge: settings.deliveryCharge,
       freeDeliveryThreshold: settings.freeDeliveryThreshold ?? 299,
+      pickupEnabled: settings.pickupEnabled !== false,
+      pickupStoreName: settings.pickupStoreName || settings.brandName || 'AwrShop Store',
+      pickupAddress: settings.pickupAddress || '',
+      pickupHours: settings.pickupHours || '9:00 AM – 8:00 PM (Daily)',
+      pickupMapUrl: settings.pickupMapUrl || '',
       footerText: settings.footerText,
       tagline: settings.tagline,
       facebook: settings.socials?.facebook || '',
@@ -331,6 +355,11 @@ export function AdminDashboard({
       dialerNumber: cleanPhone,
       deliveryCharge: Number(genForm.deliveryCharge || 0),
       freeDeliveryThreshold: Math.max(0, Number(genForm.freeDeliveryThreshold ?? 299)),
+      pickupEnabled: Boolean(genForm.pickupEnabled),
+      pickupStoreName: genForm.pickupStoreName.trim() || genForm.brandName.trim() || 'AwrShop Store',
+      pickupAddress: genForm.pickupAddress.trim(),
+      pickupHours: genForm.pickupHours.trim(),
+      pickupMapUrl: genForm.pickupMapUrl.trim(),
       footerText: genForm.footerText.trim(),
       tagline: genForm.tagline.trim(),
       upiOwnerName: genForm.upiOwnerName.trim(),
@@ -404,12 +433,14 @@ export function AdminDashboard({
       name: catName.trim(),
       image: catImage.trim() || existing?.image || DEFAULT_LOGO_SVG,
       subcategories: existing ? existing.subcategories : [],
+      comingSoon: catComingSoon,
       order: existing ? existing.order ?? 0 : categories.length,
     };
     await idbPut('categories', cat);
     setEditingCatId(null);
     setCatName('');
     setCatImage('');
+    setCatComingSoon(false);
     await onReload();
     await runCloudTask(
       () => saveCloudCategory(cat),
@@ -931,6 +962,84 @@ export function AdminDashboard({
                 </div>
               </div>
 
+              <div className="p-4 rounded-2xl bg-sage/10 space-y-3 border border-sage/30">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-bold text-sm text-tealDeep flex items-center gap-1.5">
+                    <Store className="w-4 h-4 text-sage" />
+                    Store PickUp Settings (Fresh Veggies Only)
+                  </h4>
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-tealDeep cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={genForm.pickupEnabled}
+                      onChange={(e) =>
+                        setGenForm({ ...genForm, pickupEnabled: e.target.checked })
+                      }
+                      className="accent-sage w-4 h-4"
+                    />
+                    Enable PickUp
+                  </label>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-bold text-tealDeep">
+                      Store Name
+                    </label>
+                    <input
+                      value={genForm.pickupStoreName}
+                      onChange={(e) =>
+                        setGenForm({ ...genForm, pickupStoreName: e.target.value })
+                      }
+                      placeholder="e.g. AwrShop Fresh Hub"
+                      className="mt-1 w-full px-3.5 py-2 rounded-xl bg-white border border-amber-900/15 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-tealDeep">
+                      PickUp Timings / Hours
+                    </label>
+                    <input
+                      value={genForm.pickupHours}
+                      onChange={(e) =>
+                        setGenForm({ ...genForm, pickupHours: e.target.value })
+                      }
+                      placeholder="e.g. 9:00 AM – 8:00 PM (Daily)"
+                      className="mt-1 w-full px-3.5 py-2 rounded-xl bg-white border border-amber-900/15 text-sm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-tealDeep">
+                    Store PickUp Address / Location
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={genForm.pickupAddress}
+                    onChange={(e) =>
+                      setGenForm({ ...genForm, pickupAddress: e.target.value })
+                    }
+                    placeholder="Enter exact shop/landmark address for customers picking up Fresh Veggies"
+                    className="mt-1 w-full px-3.5 py-2 rounded-xl bg-white border border-amber-900/15 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-tealDeep">
+                    Google Maps Link (optional)
+                  </label>
+                  <input
+                    value={genForm.pickupMapUrl}
+                    onChange={(e) =>
+                      setGenForm({ ...genForm, pickupMapUrl: e.target.value })
+                    }
+                    placeholder="https://maps.google.com/?q=..."
+                    className="mt-1 w-full px-3.5 py-2 rounded-xl bg-white border border-amber-900/15 text-sm"
+                  />
+                </div>
+                <p className="text-[10px] text-muted">
+                  Customers see ONLY this store location when picking up Fresh Veggies orders (₹0 delivery fee).
+                </p>
+              </div>
+
               <button
                 type="submit"
                 className="px-6 py-2.5 rounded-xl btn-primary text-white text-sm font-semibold cursor-pointer"
@@ -1090,6 +1199,7 @@ export function AdminDashboard({
                         setEditingCatId(null);
                         setCatName('');
                         setCatImage('');
+                        setCatComingSoon(false);
                       }}
                       className="text-xs text-muted underline cursor-pointer"
                     >
@@ -1110,6 +1220,15 @@ export function AdminDashboard({
                   placeholder="Image URL (or upload below — compressed under ~25 KB)"
                   className="w-full px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm"
                 />
+                <label className="flex items-center gap-2 text-xs font-semibold text-tealDeep bg-canvas px-3.5 py-2.5 rounded-xl border border-amber-900/10 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={catComingSoon}
+                    onChange={(e) => setCatComingSoon(e.target.checked)}
+                    className="accent-terracotta w-4 h-4"
+                  />
+                  Mark as &ldquo;Coming Soon&rdquo; (hides product slider on homepage &amp; shows popup)
+                </label>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <input
                     type="file"
@@ -1177,9 +1296,16 @@ export function AdminDashboard({
                         className="w-12 h-12 rounded-xl object-cover bg-canvas shrink-0"
                       />
                       <div className="flex-1 min-w-0">
-                        <h4 className="font-bold text-sm text-tealDeep truncate">
-                          {c.name}
-                        </h4>
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-bold text-sm text-tealDeep truncate">
+                            {c.name}
+                          </h4>
+                          {c.comingSoon && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 shrink-0">
+                              Coming Soon
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[11px] text-muted">
                           {c.subcategories.length} sub-categories
                         </p>
@@ -1207,6 +1333,7 @@ export function AdminDashboard({
                             setEditingCatId(c.id);
                             setCatName(c.name);
                             setCatImage(c.image);
+                            setCatComingSoon(Boolean(c.comingSoon));
                           }}
                           className="p-1.5 text-tealDeep hover:bg-canvas rounded-lg cursor-pointer"
                           aria-label="Edit"
@@ -1673,6 +1800,30 @@ export function AdminDashboard({
               return true;
             });
 
+            const filteredIds = filteredOrders.map((o) => o.id);
+            const allFilteredSelected =
+              filteredIds.length > 0 &&
+              filteredIds.every((id) => selectedOrderIds.includes(id));
+            const toggleSelectAllFiltered = () => {
+              if (allFilteredSelected) {
+                setSelectedOrderIds((prev) =>
+                  prev.filter((id) => !filteredIds.includes(id))
+                );
+              } else {
+                setSelectedOrderIds((prev) =>
+                  Array.from(new Set([...prev, ...filteredIds]))
+                );
+              }
+            };
+            const toggleOrderSelect = (id: string) => {
+              setSelectedOrderIds((prev) =>
+                prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+              );
+            };
+            const selectedValidIds = selectedOrderIds.filter((id) =>
+              orders.some((o) => o.id === id)
+            );
+
             return (
             <div className="max-w-4xl space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1684,7 +1835,10 @@ export function AdminDashboard({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowClosedOrders(false)}
+                    onClick={() => {
+                      setShowClosedOrders(false);
+                      setSelectedOrderIds([]);
+                    }}
                     className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                       !showClosedOrders
                         ? 'bg-tealDeep text-white border-tealDeep shadow-sm'
@@ -1695,7 +1849,10 @@ export function AdminDashboard({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setShowClosedOrders(true)}
+                    onClick={() => {
+                      setShowClosedOrders(true);
+                      setSelectedOrderIds([]);
+                    }}
                     className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                       showClosedOrders
                         ? 'bg-tealDeep text-white border-tealDeep shadow-sm'
@@ -1706,6 +1863,79 @@ export function AdminDashboard({
                   </button>
                 </div>
               </div>
+
+              {/* Bulk Actions Bar */}
+              {orders.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl px-3.5 py-2.5 shadow-card border border-amber-900/10">
+                  <button
+                    type="button"
+                    onClick={toggleSelectAllFiltered}
+                    disabled={filteredIds.length === 0}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-tealDeep hover:underline cursor-pointer disabled:opacity-50"
+                  >
+                    {allFilteredSelected ? (
+                      <CheckSquare className="w-4 h-4 text-tealDeep" />
+                    ) : (
+                      <Square className="w-4 h-4 text-muted" />
+                    )}
+                    {allFilteredSelected
+                      ? 'Unselect All'
+                      : `Select All (${filteredIds.length})`}
+                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={selectedValidIds.length === 0}
+                      onClick={() =>
+                        setConfirmDelete({
+                          itemType: `${selectedValidIds.length} Selected Order${selectedValidIds.length === 1 ? '' : 's'}`,
+                          label: `${selectedValidIds.length} selected order${selectedValidIds.length === 1 ? '' : 's'}`,
+                          step: 1,
+                          action: async () => {
+                            for (const id of selectedValidIds) {
+                              await idbDelete('orders', id);
+                            }
+                            setSelectedOrderIds([]);
+                            await onReload();
+                            await runCloudTask(
+                              () => deleteCloudOrdersBulk(selectedValidIds),
+                              `Deleted ${selectedValidIds.length} order${selectedValidIds.length === 1 ? '' : 's'}`
+                            );
+                          },
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete Selected ({selectedValidIds.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const allIds = orders.map((o) => o.id);
+                        setConfirmDelete({
+                          itemType: 'ALL Orders',
+                          label: `all ${allIds.length} orders`,
+                          step: 1,
+                          action: async () => {
+                            await idbClear('orders');
+                            setSelectedOrderIds([]);
+                            await onReload();
+                            await runCloudTask(
+                              () => deleteCloudOrdersBulk(allIds),
+                              'All orders cleared'
+                            );
+                          },
+                        });
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-terracotta hover:bg-terracotta/90 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Clear All ({orders.length})
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Filter Bar: Name, Date, Month, Amount */}
               <div className="bg-white rounded-2xl p-3.5 shadow-card border border-amber-900/10 space-y-2.5">
@@ -1809,12 +2039,22 @@ export function AdminDashboard({
                         label: o.paymentMethod || 'Order',
                         cls: 'bg-canvas text-ink/80 border-amber-900/15',
                       };
+                  const isSelected = selectedOrderIds.includes(o.id);
                   return (
                     <div
                       key={o.id}
-                      className="bg-white rounded-2xl shadow-card border border-amber-900/10 overflow-hidden"
+                      className={`bg-white rounded-2xl shadow-card border overflow-hidden ${
+                        isSelected ? 'border-tealDeep ring-1 ring-tealDeep/30' : 'border-amber-900/10'
+                      }`}
                     >
                       <div className="p-4 flex flex-wrap items-center justify-between gap-2">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleOrderSelect(o.id)}
+                          aria-label={`Select order ${o.id}`}
+                          className="w-4 h-4 accent-tealDeep shrink-0 cursor-pointer"
+                        />
                         <button
                           type="button"
                           onClick={() =>
@@ -1834,6 +2074,11 @@ export function AdminDashboard({
                             >
                               {typeBadge.label}
                             </span>
+                            {o.deliveryMode === 'pickup' && (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-sage/10 text-sage border-sage/30">
+                                Store PickUp
+                              </span>
+                            )}
                             <span className="text-xs text-muted">
                               {o.customerName || 'Customer'}
                               {o.mobile ? ` · ${o.mobile}` : ''}
@@ -1855,32 +2100,59 @@ export function AdminDashboard({
                             </span>
                           </p>
                         </button>
-                        <select
-                          value={o.status}
-                          onChange={async (e) => {
-                            const nextStatus = e.target.value as Order['status'];
-                            await idbPut('orders', {
-                              ...o,
-                              status: nextStatus,
-                            });
-                            await onReload();
-                            try {
-                              await updateCloudOrderStatus(o.id, nextStatus);
-                            } catch {
-                              // Local-only order not present in cloud
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={o.status}
+                            onChange={async (e) => {
+                              const nextStatus = e.target.value as Order['status'];
+                              await idbPut('orders', {
+                                ...o,
+                                status: nextStatus,
+                              });
+                              await onReload();
+                              try {
+                                await updateCloudOrderStatus(o.id, nextStatus);
+                              } catch {
+                                // Local-only order not present in cloud
+                              }
+                              onToast(`Order #${o.id} set to ${nextStatus}`, 'success');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-canvas border border-amber-900/15 text-xs font-semibold"
+                          >
+                            {['Pending', 'Confirmed', 'Shipped', 'Delivered', 'Cancelled'].map(
+                              (st) => (
+                                <option key={st} value={st}>
+                                  {st}
+                                </option>
+                              )
+                            )}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmDelete({
+                                itemType: 'Order',
+                                label: `#${o.id} (${o.customerName || 'Customer'})`,
+                                step: 1,
+                                action: async () => {
+                                  await idbDelete('orders', o.id);
+                                  setSelectedOrderIds((prev) =>
+                                    prev.filter((id) => id !== o.id)
+                                  );
+                                  await onReload();
+                                  await runCloudTask(
+                                    () => deleteCloudOrder(o.id),
+                                    `Order #${o.id} deleted`
+                                  );
+                                },
+                              })
                             }
-                            onToast(`Order #${o.id} set to ${nextStatus}`, 'success');
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-canvas border border-amber-900/15 text-xs font-semibold"
-                        >
-                          {['Pending', 'Confirmed', 'Shipped', 'Delivered', 'Cancelled'].map(
-                            (st) => (
-                              <option key={st} value={st}>
-                                {st}
-                              </option>
-                            )
-                          )}
-                        </select>
+                            aria-label={`Delete order ${o.id}`}
+                            className="p-1.5 text-terracotta hover:bg-red-50 rounded-lg cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
 
                       {isOpen && (
@@ -1946,6 +2218,234 @@ export function AdminDashboard({
                 })
               )}
             </div>
+            );
+          })()}
+
+          {/* Tab 6b: Users & Bordered Excel Export */}
+          {tab === 'users' && (() => {
+            const digits = (v?: string) => String(v || '').replace(/\D/g, '');
+            const orderCountByMobile = new Map<string, number>();
+            const latestAddrByMobile = new Map<string, string>();
+            const sortedOrders = [...orders].sort(
+              (a, b) =>
+                new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            );
+            for (const o of sortedOrders) {
+              const key = digits(o.userMobile || o.mobile);
+              if (!key) continue;
+              orderCountByMobile.set(key, (orderCountByMobile.get(key) || 0) + 1);
+              if (
+                !latestAddrByMobile.has(key) &&
+                o.deliveryMode !== 'pickup' &&
+                o.address &&
+                !o.address.startsWith('Store PickUp')
+              ) {
+                latestAddrByMobile.set(key, o.address);
+              }
+            }
+
+            const rows = users.map((u, idx) => {
+              const mKey = digits(u.mobile || u.id);
+              return {
+                sno: idx + 1,
+                id: u.id,
+                name: u.name || 'Customer',
+                mobile: u.mobile || u.id,
+                passwordStatus: 'Protected (Hashed)',
+                address: (u.address || '').trim() || latestAddrByMobile.get(mKey) || '—',
+                orderCount: orderCountByMobile.get(mKey) || 0,
+                joined: u.createdAt ? u.createdAt.split('T')[0] : '—',
+              };
+            });
+
+            const escapeHtml = (raw: string) =>
+              String(raw ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+            const safeExcelCell = (raw: string) => {
+              const str = String(raw ?? '');
+              const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+              return escapeHtml(neutralized);
+            };
+
+            const handleDownloadExcel = () => {
+              if (!rows.length) {
+                onToast('No registered users to export yet', 'info');
+                return;
+              }
+              const tableRows = rows
+                .map(
+                  (r) => `
+                  <tr>
+                    <td style="border:1px solid #334155;padding:7px 10px;text-align:center;">${r.sno}</td>
+                    <td style="border:1px solid #334155;padding:7px 10px;font-weight:bold;">${safeExcelCell(r.name)}</td>
+                    <td style="border:1px solid #334155;padding:7px 10px;mso-number-format:'\\@';">${safeExcelCell(r.mobile)}</td>
+                    <td style="border:1px solid #334155;padding:7px 10px;color:#475569;">${safeExcelCell(r.passwordStatus)}</td>
+                    <td style="border:1px solid #334155;padding:7px 10px;">${safeExcelCell(r.address)}</td>
+                    <td style="border:1px solid #334155;padding:7px 10px;text-align:center;">${r.orderCount}</td>
+                    <td style="border:1px solid #334155;padding:7px 10px;text-align:center;">${safeExcelCell(r.joined)}</td>
+                  </tr>`
+                )
+                .join('');
+              const html = `
+                <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+                  <head>
+                    <meta charset="utf-8" />
+                    <style>
+                      table { border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 11pt; }
+                      th { background: #0F4C5C; color: #FFFFFF; border: 1px solid #1E293B; padding: 9px 12px; font-weight: bold; text-align: left; }
+                      td { border: 1px solid #334155; padding: 7px 10px; vertical-align: top; }
+                    </style>
+                  </head>
+                  <body>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th colspan="7" style="background:#D95D39;color:#FFFFFF;font-size:13pt;text-align:center;border:1px solid #1E293B;">
+                            ${safeExcelCell(settings.brandName)} — Customer Accounts Directory
+                          </th>
+                        </tr>
+                        <tr>
+                          <th>#</th>
+                          <th>Customer Name</th>
+                          <th>Mobile Number</th>
+                          <th>Password Status</th>
+                          <th>Saved Delivery Address</th>
+                          <th>Orders</th>
+                          <th>Joined Date</th>
+                        </tr>
+                      </thead>
+                      <tbody>${tableRows}</tbody>
+                    </table>
+                  </body>
+                </html>`;
+              const blob = new Blob([html], {
+                type: 'application/vnd.ms-excel;charset=utf-8;',
+              });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = `${settings.brandName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'awrshop'}-users-${new Date().toISOString().split('T')[0]}.xls`;
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+              onToast('Downloaded bordered Excel file (.xls)', 'success');
+            };
+
+            return (
+              <div className="max-w-5xl space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-2xl font-bold text-tealDeep">
+                      Registered Users ({rows.length})
+                    </h3>
+                    <p className="text-xs text-muted mt-0.5">
+                      Passwords are stored securely as one-way salted hashes and are never exposed in plain text.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDownloadExcel}
+                    className="px-4 py-2.5 rounded-xl bg-sage hover:bg-sage/90 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-4 h-4" />
+                    Download Excel (.xls)
+                  </button>
+                </div>
+
+                {rows.length === 0 ? (
+                  <div className="bg-white rounded-2xl p-8 text-center text-muted text-sm shadow-card">
+                    No customer accounts registered yet. New registrations sync here automatically.
+                  </div>
+                ) : (
+                  <div className="bg-white rounded-2xl shadow-card border border-slate-300 overflow-x-auto">
+                    <table className="w-full border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-tealDeep text-white">
+                          <th className="border border-slate-700 px-3 py-2.5 text-center font-bold whitespace-nowrap">
+                            #
+                          </th>
+                          <th className="border border-slate-700 px-3 py-2.5 text-left font-bold whitespace-nowrap">
+                            Customer Name
+                          </th>
+                          <th className="border border-slate-700 px-3 py-2.5 text-left font-bold whitespace-nowrap">
+                            Mobile Number
+                          </th>
+                          <th className="border border-slate-700 px-3 py-2.5 text-left font-bold whitespace-nowrap">
+                            Password
+                          </th>
+                          <th className="border border-slate-700 px-3 py-2.5 text-left font-bold min-w-[200px]">
+                            Saved Delivery Address
+                          </th>
+                          <th className="border border-slate-700 px-3 py-2.5 text-center font-bold whitespace-nowrap">
+                            Orders
+                          </th>
+                          <th className="border border-slate-700 px-3 py-2.5 text-center font-bold whitespace-nowrap">
+                            Joined
+                          </th>
+                          <th className="border border-slate-700 px-3 py-2.5 text-center font-bold whitespace-nowrap">
+                            Delete
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map((r) => (
+                          <tr key={r.id} className="even:bg-canvas/50 hover:bg-amber-50/60">
+                            <td className="border border-slate-300 px-3 py-2 text-center tabular-nums">
+                              {r.sno}
+                            </td>
+                            <td className="border border-slate-300 px-3 py-2 font-bold text-ink whitespace-nowrap">
+                              {r.name}
+                            </td>
+                            <td className="border border-slate-300 px-3 py-2 font-mono text-tealDeep whitespace-nowrap">
+                              {r.mobile}
+                            </td>
+                            <td className="border border-slate-300 px-3 py-2 text-muted whitespace-nowrap">
+                              {r.passwordStatus}
+                            </td>
+                            <td className="border border-slate-300 px-3 py-2 text-ink/85 leading-snug">
+                              {r.address}
+                            </td>
+                            <td className="border border-slate-300 px-3 py-2 text-center font-bold text-tealDeep tabular-nums">
+                              {r.orderCount}
+                            </td>
+                            <td className="border border-slate-300 px-3 py-2 text-center text-muted whitespace-nowrap">
+                              {r.joined}
+                            </td>
+                            <td className="border border-slate-300 px-2 py-2 text-center">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmDelete({
+                                    itemType: 'User Account',
+                                    label: `${r.name} (${r.mobile})`,
+                                    step: 1,
+                                    action: async () => {
+                                      await idbDelete('users', r.id);
+                                      await onReload();
+                                      await runCloudTask(
+                                        () => deleteCloudUser(r.id),
+                                        'User account removed'
+                                      );
+                                    },
+                                  })
+                                }
+                                aria-label={`Delete user ${r.mobile}`}
+                                className="p-1.5 text-terracotta hover:bg-red-50 rounded-lg cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
             );
           })()}
 

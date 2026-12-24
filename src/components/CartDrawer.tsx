@@ -1,24 +1,40 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
+  Clock,
+  ExternalLink,
+  MapPin,
   MessageCircle,
   Minus,
   Plus,
   ShoppingBag,
   Smartphone,
+  Store,
+  Truck,
   X,
 } from 'lucide-react';
-import type { AuthUser, CartItem, Order, SiteSettings } from '../types';
+import type {
+  AuthUser,
+  CartItem,
+  Category,
+  Order,
+  Product,
+  SiteSettings,
+} from '../types';
 import { formatCurrency } from '../lib/crypto';
 import { DEFAULT_UPI_ID, DEFAULT_UPI_QR_IMAGE, DEFAULT_UPI_QR_SVG } from '../lib/seedData';
 
 interface CartDrawerProps {
   open: boolean;
   items: CartItem[];
+  products: Product[];
+  categories: Category[];
   settings: SiteSettings;
   currentUser: AuthUser | null;
   onClose: () => void;
   onUpdateQty: (productId: string, delta: number) => void;
+  onSaveAddress?: (address: string) => void;
   onPlaceOrder: (
     order: Omit<Order, 'id' | 'createdAt' | 'status'> & { id?: string }
   ) => Promise<void>;
@@ -35,10 +51,13 @@ export function formatWhatsAppPhone(raw: string | undefined): string {
 export function CartDrawer({
   open,
   items,
+  products,
+  categories,
   settings,
   currentUser,
   onClose,
   onUpdateQty,
+  onSaveAddress,
   onPlaceOrder,
   onRequireLogin,
   onToast,
@@ -46,15 +65,48 @@ export function CartDrawer({
   const [step, setStep] = useState<'cart' | 'checkout'>('cart');
   const [name, setName] = useState(currentUser?.name || '');
   const [mobile, setMobile] = useState(currentUser?.mobile || '');
-  const [address, setAddress] = useState('');
+  const [address, setAddress] = useState(currentUser?.address || '');
+  const [deliveryMode, setDeliveryMode] = useState<'delivery' | 'pickup'>('delivery');
+  const [pickupError, setPickupError] = useState('');
   const [payMethod, setPayMethod] = useState<'COD' | 'UPI'>('COD');
   const [utr, setUtr] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const pickupEnabled = settings.pickupEnabled !== false;
+  const pickupStoreName = (settings.pickupStoreName || settings.brandName || 'AwrShop Store').trim();
+  const pickupAddress = (settings.pickupAddress || '').trim();
+  const pickupHours = (settings.pickupHours || '').trim();
+  const pickupMapUrl = (settings.pickupMapUrl || '').trim();
+
+  const { hasNonVeggies, allFreshVeggies } = useMemo(() => {
+    if (!items.length) return { hasNonVeggies: false, allFreshVeggies: false };
+    const prodMap = new Map(products.map((p) => [p.id, p]));
+    const catMap = new Map(categories.map((c) => [c.id, c]));
+    let nonVeggie = false;
+    for (const item of items) {
+      const baseId = item.productId.split('__')[0];
+      const prod = prodMap.get(baseId);
+      const cat = prod ? catMap.get(prod.categoryId) : undefined;
+      const isVeggie = Boolean(
+        cat &&
+          (cat.id === 'cat-veggies' || /vegg|vegetable/i.test(cat.name || ''))
+      );
+      if (!isVeggie) {
+        nonVeggie = true;
+        break;
+      }
+    }
+    return { hasNonVeggies: nonVeggie, allFreshVeggies: !nonVeggie };
+  }, [items, products, categories]);
 
   useEffect(() => {
     if (!open || !currentUser) return;
     setName(currentUser.name || '');
     setMobile(currentUser.mobile || '');
+    if (currentUser.address) {
+      setAddress(currentUser.address);
+      return;
+    }
     try {
       const savedAddr = localStorage.getItem(`awrshop_addr_${currentUser.mobile}`);
       if (savedAddr) setAddress(savedAddr);
@@ -63,8 +115,22 @@ export function CartDrawer({
     }
   }, [open, currentUser]);
 
+  useEffect(() => {
+    if (!pickupEnabled && deliveryMode === 'pickup') {
+      setDeliveryMode('delivery');
+    }
+    if (hasNonVeggies && deliveryMode === 'pickup') {
+      setPickupError(
+        'Store PickUp is available only for Fresh Veggies category items. Remove other items to use PickUp.'
+      );
+    } else if (!hasNonVeggies) {
+      setPickupError('');
+    }
+  }, [pickupEnabled, hasNonVeggies, deliveryMode]);
+
   if (!open) return null;
 
+  const isPickupActive = pickupEnabled && deliveryMode === 'pickup';
   const subtotal = items.reduce(
     (sum, item) => sum + Number(item.price) * Number(item.qty),
     0
@@ -74,9 +140,16 @@ export function CartDrawer({
   const qualifiesFreeDelivery =
     items.length > 0 && freeThreshold > 0 && subtotal >= freeThreshold;
   const delivery =
-    items.length === 0 ? 0 : qualifiesFreeDelivery ? 0 : baseDelivery;
+    items.length === 0 || isPickupActive
+      ? 0
+      : qualifiesFreeDelivery
+      ? 0
+      : baseDelivery;
   const remainingForFree =
-    items.length > 0 && freeThreshold > 0 && !qualifiesFreeDelivery
+    items.length > 0 &&
+    !isPickupActive &&
+    freeThreshold > 0 &&
+    !qualifiesFreeDelivery
       ? freeThreshold - subtotal
       : 0;
   const total = subtotal + delivery;
@@ -102,33 +175,73 @@ export function CartDrawer({
     return true;
   };
 
+  const handleSelectDeliveryMode = (mode: 'delivery' | 'pickup') => {
+    if (mode === 'pickup') {
+      if (!pickupEnabled) {
+        onToast('Store PickUp is currently disabled.', 'info');
+        return;
+      }
+      if (hasNonVeggies) {
+        const msg =
+          'Store PickUp is available only for Fresh Veggies category items. Remove other items to use PickUp.';
+        setPickupError(msg);
+        onToast(msg, 'error');
+        return;
+      }
+      setPickupError('');
+      setDeliveryMode('pickup');
+    } else {
+      setPickupError('');
+      setDeliveryMode('delivery');
+    }
+  };
+
   const handleWhatsAppOrder = async () => {
     if (!ensureLoggedIn()) return;
     if (!items.length || submitting) return;
+    if (isPickupActive && hasNonVeggies) {
+      const msg =
+        'Store PickUp is available only for Fresh Veggies category items. Remove other items to use PickUp.';
+      setPickupError(msg);
+      onToast(msg, 'error');
+      return;
+    }
     const custName = (name.trim() || currentUser?.name || '').trim();
     const custMobile = (mobile.trim() || currentUser?.mobile || '').trim();
-    const custAddress = address.trim();
-    if (!custAddress) {
+    const storeLocText = pickupAddress || pickupStoreName;
+    const custAddress = isPickupActive
+      ? `Store PickUp — ${storeLocText}`
+      : address.trim();
+
+    if (!isPickupActive && !custAddress) {
       setName(custName);
       setMobile(custMobile);
       setStep('checkout');
       onToast('Please enter your delivery address before sending on WhatsApp', 'info');
       return;
     }
-    try {
-      if (currentUser?.mobile) {
-        localStorage.setItem(`awrshop_addr_${currentUser.mobile}`, custAddress);
+    if (!isPickupActive && custAddress) {
+      try {
+        if (currentUser?.mobile) {
+          localStorage.setItem(`awrshop_addr_${currentUser.mobile}`, custAddress);
+        }
+      } catch {
+        // Ignore storage errors
       }
-    } catch {
-      // Ignore storage errors
+      onSaveAddress?.(custAddress);
     }
     const orderId = 'ORD' + Date.now().toString().slice(-6);
-    const paymentLabel =
-      payMethod === 'UPI'
+    const paymentLabel = isPickupActive
+      ? payMethod === 'UPI'
         ? utr.trim()
-          ? `WhatsApp Order (UPI - ${utr.trim()})`
-          : 'WhatsApp Order (UPI)'
-        : 'WhatsApp Order (COD)';
+          ? `WhatsApp PickUp (UPI - ${utr.trim()})`
+          : 'WhatsApp PickUp (UPI)'
+        : 'WhatsApp PickUp (COD)'
+      : payMethod === 'UPI'
+      ? utr.trim()
+        ? `WhatsApp Order (UPI - ${utr.trim()})`
+        : 'WhatsApp Order (UPI)'
+      : 'WhatsApp Order (COD)';
     const divider = '━━━━━━━━━━━━━━━━';
     const itemBlocks = items.map(
       (i, idx) =>
@@ -137,6 +250,7 @@ export function CartDrawer({
     const lines = [
       `🛒 *${settings.brandName} — New Order*`,
       `🧾 *Order No:* #${orderId}`,
+      isPickupActive ? `🏪 *Order Type:* Store PickUp` : `🚚 *Order Type:* Home Delivery`,
       divider,
       `📦 *ITEMS (${items.length})*`,
       '',
@@ -146,13 +260,15 @@ export function CartDrawer({
       '',
       divider,
       `Subtotal     : ${formatCurrency(subtotal)}`,
-      `Delivery Fee : ${qualifiesFreeDelivery ? 'FREE' : formatCurrency(delivery)}`,
+      `Delivery Fee : ${isPickupActive ? 'FREE (PickUp)' : qualifiesFreeDelivery ? 'FREE' : formatCurrency(delivery)}`,
       divider,
       `💰 *GRAND TOTAL : ${formatCurrency(total)}*`,
       divider,
       `👤 *Name:* ${custName}`,
       `📞 *Mobile:* ${custMobile}`,
-      `📍 *Address:* ${custAddress}`,
+      isPickupActive
+        ? `🏪 *PickUp Store:* ${pickupStoreName}\n📍 *Store Location:* ${storeLocText}${pickupHours ? `\n🕒 *Hours:* ${pickupHours}` : ''}`
+        : `📍 *Address:* ${custAddress}`,
       `💳 *Payment:* ${paymentLabel}`,
     ];
     const waPhone = formatWhatsAppPhone(settings.whatsappNumber);
@@ -161,7 +277,6 @@ export function CartDrawer({
     link.href = url;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    // Open WhatsApp synchronously inside the click gesture so mobile/desktop browsers allow it
     link.click();
 
     setSubmitting(true);
@@ -171,11 +286,13 @@ export function CartDrawer({
         customerName: custName || 'Customer',
         mobile: custMobile,
         address: custAddress,
+        deliveryMode: isPickupActive ? 'pickup' : 'delivery',
         items: [...items],
         total,
         paymentMethod: paymentLabel,
       });
       setStep('cart');
+      setDeliveryMode('delivery');
       setUtr('');
     } finally {
       setSubmitting(false);
@@ -195,13 +312,27 @@ export function CartDrawer({
     e.preventDefault();
     if (!ensureLoggedIn()) return;
     if (!items.length || submitting) return;
-    const custAddress = address.trim();
-    try {
-      if (currentUser?.mobile && custAddress) {
-        localStorage.setItem(`awrshop_addr_${currentUser.mobile}`, custAddress);
+    if (isPickupActive && hasNonVeggies) {
+      const msg =
+        'Store PickUp is available only for Fresh Veggies category items. Remove other items to use PickUp.';
+      setPickupError(msg);
+      onToast(msg, 'error');
+      return;
+    }
+    const storeLocText = pickupAddress || pickupStoreName;
+    const custAddress = isPickupActive
+      ? `Store PickUp — ${storeLocText}`
+      : address.trim();
+
+    if (!isPickupActive && custAddress) {
+      try {
+        if (currentUser?.mobile) {
+          localStorage.setItem(`awrshop_addr_${currentUser.mobile}`, custAddress);
+        }
+      } catch {
+        // Ignore storage errors
       }
-    } catch {
-      // Ignore storage errors
+      onSaveAddress?.(custAddress);
     }
     setSubmitting(true);
     try {
@@ -209,16 +340,23 @@ export function CartDrawer({
         customerName: name.trim() || currentUser?.name || 'Customer',
         mobile: mobile.trim() || currentUser?.mobile || '',
         address: custAddress,
+        deliveryMode: isPickupActive ? 'pickup' : 'delivery',
         items: [...items],
         total,
-        paymentMethod:
-          payMethod === 'UPI'
+        paymentMethod: isPickupActive
+          ? payMethod === 'UPI'
             ? utr.trim()
-              ? `UPI Order (${utr.trim()})`
-              : 'UPI Order'
-            : 'COD Order',
+              ? `PickUp - UPI (${utr.trim()})`
+              : 'PickUp - UPI'
+            : 'PickUp - COD'
+          : payMethod === 'UPI'
+          ? utr.trim()
+            ? `UPI Order (${utr.trim()})`
+            : 'UPI Order'
+          : 'COD Order',
       });
       setStep('cart');
+      setDeliveryMode('delivery');
       setUtr('');
     } finally {
       setSubmitting(false);
@@ -229,6 +367,7 @@ export function CartDrawer({
     if (!ensureLoggedIn()) return;
     setName(currentUser?.name || name);
     setMobile(currentUser?.mobile || mobile);
+    if (currentUser?.address) setAddress(currentUser.address);
     setStep('checkout');
   };
 
@@ -317,8 +456,57 @@ export function CartDrawer({
                 <ArrowLeft className="w-3.5 h-3.5" /> Back to Cart
               </button>
 
+              {pickupEnabled && (
+                <div className="bg-white rounded-2xl p-4 shadow-card border border-amber-900/10 space-y-2.5">
+                  <h4 className="font-bold text-sm text-tealDeep">
+                    Delivery / PickUp Option
+                  </h4>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectDeliveryMode('delivery')}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                        !isPickupActive
+                          ? 'bg-tealDeep text-white border-tealDeep'
+                          : 'bg-canvas text-ink border-amber-900/15 hover:border-tealDeep'
+                      }`}
+                    >
+                      <Truck className="w-3.5 h-3.5" />
+                      Home Delivery
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectDeliveryMode('pickup')}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                        isPickupActive
+                          ? 'bg-sage text-white border-sage'
+                          : hasNonVeggies
+                          ? 'bg-red-50 text-red-700 border-red-200'
+                          : 'bg-canvas text-ink border-amber-900/15 hover:border-sage'
+                      }`}
+                    >
+                      <Store className="w-3.5 h-3.5" />
+                      Store PickUp
+                    </button>
+                  </div>
+                  {allFreshVeggies && !isPickupActive && (
+                    <p className="text-[11px] text-sage font-medium">
+                      Fresh Veggies cart eligible for FREE Store PickUp!
+                    </p>
+                  )}
+                  {pickupError && (
+                    <div className="flex items-start gap-2 bg-red-50 border border-red-200 rounded-xl p-2.5 text-[11px] font-semibold text-red-700">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{pickupError}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="bg-white rounded-2xl p-4 shadow-card border border-amber-900/10 space-y-2.5">
-                <h4 className="font-bold text-sm text-tealDeep">Delivery Address</h4>
+                <h4 className="font-bold text-sm text-tealDeep">
+                  {isPickupActive ? 'PickUp Contact & Store Location' : 'Delivery Address'}
+                </h4>
                 <input
                   required
                   value={name}
@@ -333,14 +521,47 @@ export function CartDrawer({
                   placeholder="Mobile Number"
                   className="w-full px-3 py-2 rounded-xl bg-canvas border border-amber-900/15 text-xs focus:outline-none focus:border-tealDeep"
                 />
-                <textarea
-                  required
-                  rows={2}
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="House No., Street, Area, Landmark, Pincode"
-                  className="w-full px-3 py-2 rounded-xl bg-canvas border border-amber-900/15 text-xs focus:outline-none focus:border-tealDeep"
-                />
+                {isPickupActive ? (
+                  <div className="bg-sage/10 border border-sage/30 rounded-xl p-3 space-y-1.5 text-xs">
+                    <p className="font-bold text-tealDeep flex items-center gap-1.5">
+                      <Store className="w-3.5 h-3.5 text-sage" />
+                      {pickupStoreName}
+                    </p>
+                    <p className="text-ink/85 flex items-start gap-1.5 leading-relaxed">
+                      <MapPin className="w-3.5 h-3.5 text-terracotta shrink-0 mt-0.5" />
+                      <span>
+                        {pickupAddress ||
+                          'Set your store pickup address in Admin → General & UPI'}
+                      </span>
+                    </p>
+                    {pickupHours && (
+                      <p className="text-[11px] text-muted flex items-center gap-1.5">
+                        <Clock className="w-3 h-3 text-tealDeep shrink-0" />
+                        <span>{pickupHours}</span>
+                      </p>
+                    )}
+                    {pickupMapUrl && (
+                      <a
+                        href={pickupMapUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-tealDeep hover:underline pt-1"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        Open Store Location on Map
+                      </a>
+                    )}
+                  </div>
+                ) : (
+                  <textarea
+                    required
+                    rows={2}
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="House No., Street, Area, Landmark, Pincode"
+                    className="w-full px-3 py-2 rounded-xl bg-canvas border border-amber-900/15 text-xs focus:outline-none focus:border-tealDeep"
+                  />
+                )}
               </div>
 
               <div className="bg-white rounded-2xl p-4 shadow-card border border-amber-900/10 space-y-2.5">
@@ -435,6 +656,44 @@ export function CartDrawer({
 
         {items.length > 0 && (
           <div className="p-4 sm:p-5 bg-white border-t border-amber-900/10 space-y-3">
+            {step === 'cart' && pickupEnabled && (
+              <div className="space-y-2 pb-1">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectDeliveryMode('delivery')}
+                    className={`py-2 px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                      !isPickupActive
+                        ? 'bg-tealDeep text-white border-tealDeep'
+                        : 'bg-canvas text-ink border-amber-900/15 hover:border-tealDeep'
+                    }`}
+                  >
+                    <Truck className="w-3.5 h-3.5" />
+                    Delivery
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectDeliveryMode('pickup')}
+                    className={`py-2 px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                      isPickupActive
+                        ? 'bg-sage text-white border-sage'
+                        : hasNonVeggies
+                        ? 'bg-red-50 text-red-700 border-red-200'
+                        : 'bg-canvas text-ink border-amber-900/15 hover:border-sage'
+                    }`}
+                  >
+                    <Store className="w-3.5 h-3.5" />
+                    Store PickUp
+                  </button>
+                </div>
+                {pickupError && (
+                  <div className="flex items-start gap-1.5 bg-red-50 border border-red-200 rounded-xl p-2 text-[11px] font-semibold text-red-700">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{pickupError}</span>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="space-y-1 text-xs tabular-nums">
               <div className="flex justify-between text-muted">
                 <span>Subtotal</span>
@@ -442,11 +701,21 @@ export function CartDrawer({
               </div>
               <div className="flex justify-between text-muted">
                 <span>Delivery</span>
-                <span className={qualifiesFreeDelivery ? 'font-bold text-sage' : ''}>
-                  {qualifiesFreeDelivery ? 'FREE' : formatCurrency(delivery)}
+                <span
+                  className={
+                    isPickupActive || qualifiesFreeDelivery
+                      ? 'font-bold text-sage'
+                      : ''
+                  }
+                >
+                  {isPickupActive
+                    ? 'FREE (PickUp)'
+                    : qualifiesFreeDelivery
+                    ? 'FREE'
+                    : formatCurrency(delivery)}
                 </span>
               </div>
-              {freeThreshold > 0 && (
+              {!isPickupActive && freeThreshold > 0 && (
                 <p
                   className={`text-[11px] font-medium ${
                     qualifiesFreeDelivery ? 'text-sage' : 'text-terracotta'

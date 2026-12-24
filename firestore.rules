@@ -71,8 +71,9 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'brandName', 'tagline', 'logo', 'whatsappNumber', 'dialerNumber',
-          'deliveryCharge', 'freeDeliveryThreshold', 'upiOwnerName', 'upiId', 'upiQrImage', 'footerText',
-          'socials', 'pages', 'updatedAt'
+          'deliveryCharge', 'freeDeliveryThreshold', 'pickupEnabled', 'pickupStoreName',
+          'pickupAddress', 'pickupHours', 'pickupMapUrl', 'upiOwnerName', 'upiId',
+          'upiQrImage', 'footerText', 'socials', 'pages', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 80
@@ -82,6 +83,11 @@ service cloud.firestore {
         && data.dialerNumber is string && data.dialerNumber.size() <= 24
         && data.deliveryCharge is number && data.deliveryCharge >= 0 && data.deliveryCharge <= 100000
         && (!('freeDeliveryThreshold' in data) || (data.freeDeliveryThreshold is number && data.freeDeliveryThreshold >= 0 && data.freeDeliveryThreshold <= 1000000))
+        && (!('pickupEnabled' in data) || data.pickupEnabled is bool)
+        && (!('pickupStoreName' in data) || (data.pickupStoreName is string && data.pickupStoreName.size() <= 100))
+        && (!('pickupAddress' in data) || (data.pickupAddress is string && data.pickupAddress.size() <= 400))
+        && (!('pickupHours' in data) || (data.pickupHours is string && data.pickupHours.size() <= 100))
+        && (!('pickupMapUrl' in data) || (data.pickupMapUrl is string && data.pickupMapUrl.size() <= 500))
         && data.upiOwnerName is string && data.upiOwnerName.size() <= 100
         && data.upiId is string && data.upiId.size() <= 100
         && data.upiQrImage is string && data.upiQrImage.size() <= 120000
@@ -119,12 +125,13 @@ service cloud.firestore {
 
     function isValidCategory(data) {
       return data.keys().hasAll(['id', 'name', 'image', 'subcategories', 'order', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'name', 'image', 'subcategories', 'order', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'image', 'subcategories', 'comingSoon', 'order', 'updatedAt'])
         && isValidId(data.id)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && data.image is string && data.image.size() >= 1 && data.image.size() <= 150000
         && data.subcategories is list && data.subcategories.size() <= 30
         && (data.subcategories.size() == 0 || (data.subcategories[0] is string && data.subcategories[0].size() <= 80))
+        && (!('comingSoon' in data) || data.comingSoon is bool)
         && data.order is number && data.order >= 0 && data.order <= 1000
         && data.updatedAt is timestamp && data.updatedAt == request.time;
     }
@@ -174,14 +181,16 @@ service cloud.firestore {
           'id', 'customerName', 'items', 'total', 'paymentMethod', 'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'userUid', 'customerName', 'mobile', 'address', 'items',
-          'total', 'paymentMethod', 'status', 'createdAt', 'updatedAt'
+          'id', 'userUid', 'userMobile', 'customerName', 'mobile', 'address', 'deliveryMode',
+          'items', 'total', 'paymentMethod', 'status', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && (!('userUid' in data) || (data.userUid is string && data.userUid.size() <= 128))
+        && (!('userMobile' in data) || (data.userMobile is string && data.userMobile.size() <= 24))
         && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
         && (!('mobile' in data) || (data.mobile is string && data.mobile.size() <= 24))
         && (!('address' in data) || (data.address is string && data.address.size() <= 400))
+        && (!('deliveryMode' in data) || data.deliveryMode in ['delivery', 'pickup'])
         && data.items is list && data.items.size() >= 1 && data.items.size() <= 50
         && data.items[0] is map
         && data.total is number && data.total >= 0 && data.total <= 10000000
@@ -199,6 +208,18 @@ service cloud.firestore {
         && data.updatedAt is timestamp && data.updatedAt == request.time;
     }
 
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['id', 'name', 'mobile', 'passwordHash', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'mobile', 'passwordHash', 'address', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.mobile is string && data.mobile.size() >= 6 && data.mobile.size() <= 24
+        && data.passwordHash is string && data.passwordHash.size() >= 16 && data.passwordHash.size() <= 256
+        && (!('address' in data) || (data.address is string && data.address.size() <= 400))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 40))
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
     // Public storefront settings (no passwords or secrets stored here)
     match /siteSettings/{settingId} {
       allow get: if isValidId(settingId);
@@ -206,8 +227,9 @@ service cloud.firestore {
       allow create: if isAdmin() && isValidId(settingId) && isValidSiteSettings(incoming()) && incoming().id == settingId;
       allow update: if isAdmin() && isValidId(settingId) && isValidSiteSettings(incoming()) && incoming().id == existing().id && incoming().diff(existing()).affectedKeys().hasOnly([
         'brandName', 'tagline', 'logo', 'whatsappNumber', 'dialerNumber',
-        'deliveryCharge', 'freeDeliveryThreshold', 'upiOwnerName', 'upiId', 'upiQrImage', 'footerText',
-        'socials', 'pages', 'updatedAt'
+        'deliveryCharge', 'freeDeliveryThreshold', 'pickupEnabled', 'pickupStoreName',
+        'pickupAddress', 'pickupHours', 'pickupMapUrl', 'upiOwnerName', 'upiId',
+        'upiQrImage', 'footerText', 'socials', 'pages', 'updatedAt'
       ]);
       allow delete: if isAdmin() && isValidId(settingId);
     }
@@ -240,7 +262,7 @@ service cloud.firestore {
       allow list: if true;
       allow create: if isAdmin() && isValidId(categoryId) && isValidCategory(incoming()) && incoming().id == categoryId;
       allow update: if isAdmin() && isValidId(categoryId) && isValidCategory(incoming()) && incoming().id == existing().id && incoming().diff(existing()).affectedKeys().hasOnly([
-        'name', 'image', 'subcategories', 'order', 'updatedAt'
+        'name', 'image', 'subcategories', 'comingSoon', 'order', 'updatedAt'
       ]);
       allow delete: if isAdmin() && isValidId(categoryId);
     }
@@ -264,9 +286,7 @@ service cloud.firestore {
       allow create: if isValidId(reviewId) && isValidReview(incoming()) && incoming().id == reviewId && (
         isAdmin() ||
         (
-          isVerified()
-          && incoming().authorUid == request.auth.uid
-          && incoming().status == 'pending'
+          incoming().status == 'pending'
           && incoming().reply == ''
         )
       );
@@ -314,6 +334,21 @@ service cloud.firestore {
     match /admins/{adminId} {
       allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
       allow list, write: if false;
+    }
+
+    // Customer accounts: validated create on register (hashed password only); admin-only read/update/delete
+    match /users/{userId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isValidUserAccount(incoming())
+        && incoming().id == userId
+        && incoming().mobile == userId;
+      allow update: if isAdmin()
+        && isValidId(userId)
+        && isValidUserAccount(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'address', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(userId);
     }
   }
 }

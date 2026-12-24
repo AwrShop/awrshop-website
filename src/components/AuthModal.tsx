@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Eye, EyeOff, ShieldCheck, UserCheck, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Eye, EyeOff, MapPin, ShieldCheck, UserCheck, X } from 'lucide-react';
 import type { AuthUser } from '../types';
 
 interface AuthModalProps {
@@ -9,7 +9,13 @@ interface AuthModalProps {
   adminBusy?: boolean;
   onClose: () => void;
   onUserLogin: (mobile: string, password: string) => Promise<void>;
-  onUserRegister: (name: string, mobile: string, password: string) => Promise<void>;
+  onUserRegister: (
+    name: string,
+    mobile: string,
+    password: string,
+    address?: string
+  ) => Promise<void>;
+  onUpdateUserAddress: (address: string) => Promise<void>;
   onUserLogout: () => void;
   onAdminPasswordLogin: (password: string) => Promise<void>;
   onAdminLogout: () => Promise<void>;
@@ -24,6 +30,7 @@ export function AuthModal({
   onClose,
   onUserLogin,
   onUserRegister,
+  onUpdateUserAddress,
   onUserLogout,
   onAdminPasswordLogin,
   onAdminLogout,
@@ -35,11 +42,28 @@ export function AuthModal({
   const [regName, setRegName] = useState('');
   const [regMobile, setRegMobile] = useState('');
   const [regPass, setRegPass] = useState('');
+  const [regAddress, setRegAddress] = useState('');
+  const [editAddress, setEditAddress] = useState('');
+  const [savingAddr, setSavingAddr] = useState(false);
   const [adminPass, setAdminPass] = useState('');
   const [adminError, setAdminError] = useState('');
   const [showLoginPass, setShowLoginPass] = useState(false);
   const [showRegPass, setShowRegPass] = useState(false);
   const [showAdminPass, setShowAdminPass] = useState(false);
+
+  useEffect(() => {
+    if (!open || !currentUser) return;
+    if (currentUser.address) {
+      setEditAddress(currentUser.address);
+      return;
+    }
+    try {
+      const saved = localStorage.getItem(`awrshop_addr_${currentUser.mobile}`);
+      setEditAddress(saved || '');
+    } catch {
+      setEditAddress('');
+    }
+  }, [open, currentUser]);
 
   if (!open) return null;
 
@@ -125,11 +149,41 @@ export function AuthModal({
                   <UserCheck className="w-6 h-6" />
                 </div>
                 {currentUser && (
-                  <div className="space-y-2">
-                    <p className="text-sm text-tealDeep font-bold">
-                      Logged in as {currentUser.name}
-                    </p>
-                    <p className="text-xs text-muted">{currentUser.mobile}</p>
+                  <div className="space-y-3">
+                    <div>
+                      <p className="text-sm text-tealDeep font-bold">
+                        Logged in as {currentUser.name}
+                      </p>
+                      <p className="text-xs text-muted">{currentUser.mobile}</p>
+                    </div>
+                    <div className="text-left bg-canvas rounded-2xl p-3 border border-amber-900/10 space-y-2">
+                      <label className="text-[11px] font-bold text-tealDeep flex items-center gap-1">
+                        <MapPin className="w-3.5 h-3.5 text-terracotta" />
+                        Saved Delivery Address
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={editAddress}
+                        onChange={(e) => setEditAddress(e.target.value)}
+                        placeholder="House No., Street, Area, Landmark, Pincode"
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-amber-900/15 text-xs focus:outline-none focus:border-tealDeep"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingAddr}
+                        onClick={async () => {
+                          setSavingAddr(true);
+                          try {
+                            await onUpdateUserAddress(editAddress.trim());
+                          } finally {
+                            setSavingAddr(false);
+                          }
+                        }}
+                        className="w-full py-2 rounded-xl btn-primary text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                      >
+                        {savingAddr ? 'Saving...' : 'Save Address'}
+                      </button>
+                    </div>
                     <button
                       type="button"
                       onClick={onUserLogout}
@@ -226,8 +280,14 @@ export function AuthModal({
               autoComplete="on"
               onSubmit={async (e) => {
                 e.preventDefault();
-                await onUserRegister(regName, regMobile, regPass);
+                await onUserRegister(
+                  regName,
+                  regMobile,
+                  regPass,
+                  regAddress.trim()
+                );
                 setRegPass('');
+                setRegAddress('');
               }}
               className="space-y-3"
             >
@@ -273,6 +333,15 @@ export function AuthModal({
                   )}
                 </button>
               </div>
+              <textarea
+                rows={2}
+                name="street-address"
+                autoComplete="street-address"
+                value={regAddress}
+                onChange={(e) => setRegAddress(e.target.value)}
+                placeholder="Delivery Address (optional, saved for faster checkout)"
+                className="w-full px-3.5 py-2 rounded-xl bg-canvas border border-amber-900/15 text-sm focus:outline-none focus:border-tealDeep"
+              />
               <button
                 type="submit"
                 className="w-full py-2.5 rounded-xl btn-primary text-white text-sm font-semibold cursor-pointer"

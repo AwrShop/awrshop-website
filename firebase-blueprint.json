@@ -13,6 +13,11 @@
         "dialerNumber": { "type": "string", "maxLength": 24 },
         "deliveryCharge": { "type": "number" },
         "freeDeliveryThreshold": { "type": "number" },
+        "pickupEnabled": { "type": "boolean" },
+        "pickupStoreName": { "type": "string", "maxLength": 100 },
+        "pickupAddress": { "type": "string", "maxLength": 400 },
+        "pickupHours": { "type": "string", "maxLength": 100 },
+        "pickupMapUrl": { "type": "string", "maxLength": 500 },
         "upiOwnerName": { "type": "string", "maxLength": 100 },
         "upiId": { "type": "string", "maxLength": 100 },
         "upiQrImage": { "type": "string", "maxLength": 120000 },
@@ -79,6 +84,7 @@
         "name": { "type": "string", "minLength": 1, "maxLength": 80 },
         "image": { "type": "string", "minLength": 1, "maxLength": 150000 },
         "subcategories": { "type": "array" },
+        "comingSoon": { "type": "boolean" },
         "order": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -139,9 +145,11 @@
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "userUid": { "type": "string", "maxLength": 128 },
+        "userMobile": { "type": "string", "maxLength": 24 },
         "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
         "mobile": { "type": "string", "maxLength": 24 },
         "address": { "type": "string", "maxLength": 400 },
+        "deliveryMode": { "type": "string", "enum": ["delivery", "pickup"] },
         "items": { "type": "array" },
         "total": { "type": "number" },
         "paymentMethod": { "type": "string", "maxLength": 60 },
@@ -184,6 +192,21 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "status", "updatedAt"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Registered customer account with salted password hash and saved delivery address. Admin-only read.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 24, "pattern": "^[0-9]{6,24}$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "mobile": { "type": "string", "minLength": 6, "maxLength": 24 },
+        "passwordHash": { "type": "string", "minLength": 16, "maxLength": 256 },
+        "address": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "mobile", "passwordHash", "updatedAt"]
     }
   },
   "firestore": {
@@ -222,6 +245,10 @@
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "Admin role records. Self-read only, no client writes."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Customer accounts with hashed passwords and addresses. Validated create on register; admin-only read/update/delete."
     }
   }
 }

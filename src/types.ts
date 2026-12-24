@@ -33,6 +33,11 @@ export interface SiteSettings {
   dialerNumber: string;
   deliveryCharge: number;
   freeDeliveryThreshold?: number;
+  pickupEnabled?: boolean;
+  pickupStoreName?: string;
+  pickupAddress?: string;
+  pickupHours?: string;
+  pickupMapUrl?: string;
   upiOwnerName: string;
   upiId: string;
   upiQrImage: string;
@@ -68,6 +73,7 @@ export interface Category {
   name: string;
   image: string;
   subcategories: string[];
+  comingSoon?: boolean;
   order?: number;
 }
 
@@ -100,11 +106,15 @@ export interface UserRecord {
   name: string;
   mobile: string;
   passwordHash: string;
+  address?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface AuthUser {
   name: string;
   mobile: string;
+  address?: string;
 }
 
 export interface CartItem {
@@ -118,9 +128,11 @@ export interface CartItem {
 
 export interface Order {
   id: string;
+  userMobile?: string;
   customerName: string;
   mobile?: string;
   address?: string;
+  deliveryMode?: 'delivery' | 'pickup';
   items: CartItem[];
   total: number;
   paymentMethod: string;
@@ -162,6 +174,7 @@ export type AdminTab =
   | 'products'
   | 'reviews'
   | 'orders'
+  | 'users'
   | 'pages'
   | 'cloud';
 export type InfoPageKey = 'about' | 'terms' | 'contact';

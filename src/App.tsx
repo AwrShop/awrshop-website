@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Search,
   Star,
+  X,
   Youtube,
 } from 'lucide-react';
 import type {
@@ -62,6 +63,8 @@ import {
   handleFirestoreError,
   isFirebaseAdminEmailVerified,
   saveCloudOrder,
+  saveCloudReviewSubmission,
+  saveCloudUser,
   seedCloudCatalogIfMissing,
   signInAdminWithPassword,
   signOutFirebase,
@@ -99,7 +102,11 @@ export default function App() {
   const [products, setProducts] = useState<Product[]>(SEED_PRODUCTS);
   const [allReviews, setAllReviews] = useState<Review[]>(SEED_REVIEWS);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [users, setUsers] = useState<UserRecord[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [comingSoonCategory, setComingSoonCategory] = useState<Category | null>(
+    null
+  );
 
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [fbUser, setFbUser] = useState<FirebaseUser | null>(null);
@@ -217,6 +224,7 @@ export default function App() {
         (x, y) =>
           new Date(y.createdAt).getTime() - new Date(x.createdAt).getTime()
       );
+      const u = await idbGetAll<UserRecord>('users').catch(() => []);
       const rawCart = await idbGetAll<CartItem>('cart');
 
       setHeroSlides(h);
@@ -225,6 +233,7 @@ export default function App() {
       setProducts(p);
       setAllReviews(r);
       setOrders(o);
+      setUsers(u);
       setCart(rawCart);
       return { settings: mergedSettings, products: p };
     } catch {
@@ -375,6 +384,22 @@ export default function App() {
             freeDeliveryThreshold: Number(
               d.freeDeliveryThreshold ?? SEED_SETTINGS.freeDeliveryThreshold ?? 299
             ),
+            pickupEnabled:
+              typeof d.pickupEnabled === 'boolean'
+                ? d.pickupEnabled
+                : SEED_SETTINGS.pickupEnabled ?? true,
+            pickupStoreName: String(
+              d.pickupStoreName ?? SEED_SETTINGS.pickupStoreName ?? 'AwrShop Store'
+            ),
+            pickupAddress: String(
+              d.pickupAddress ?? SEED_SETTINGS.pickupAddress ?? ''
+            ),
+            pickupHours: String(
+              d.pickupHours ?? SEED_SETTINGS.pickupHours ?? '9:00 AM – 8:00 PM (Daily)'
+            ),
+            pickupMapUrl: String(
+              d.pickupMapUrl ?? SEED_SETTINGS.pickupMapUrl ?? ''
+            ),
             upiOwnerName: String(d.upiOwnerName ?? SEED_SETTINGS.upiOwnerName),
             upiId: String(d.upiId ?? SEED_SETTINGS.upiId),
             upiQrImage:
@@ -482,6 +507,8 @@ export default function App() {
                 subcategories: Array.isArray(d.subcategories)
                   ? d.subcategories.map(String)
                   : [],
+                comingSoon:
+                  typeof d.comingSoon === 'boolean' ? d.comingSoon : undefined,
                 order: Number(d.order ?? 999),
               };
             })
@@ -588,9 +615,12 @@ export default function App() {
                   : String(d.createdAt || new Date().toISOString());
               return {
                 id: docSnap.id,
+                userMobile: d.userMobile ? String(d.userMobile) : undefined,
                 customerName: String(d.customerName || 'Guest'),
                 mobile: d.mobile ? String(d.mobile) : undefined,
                 address: d.address ? String(d.address) : undefined,
+                deliveryMode:
+                  d.deliveryMode === 'pickup' ? ('pickup' as const) : ('delivery' as const),
                 items: Array.isArray(d.items) ? (d.items as CartItem[]) : [],
                 total: Number(d.total ?? 0),
                 paymentMethod: String(d.paymentMethod || ''),
@@ -611,6 +641,36 @@ export default function App() {
             await idbReplaceAll('orders', items).catch(() => undefined);
           },
           onErr(OperationType.LIST, 'orders')
+        )
+      );
+
+      // 8. Registered customer accounts (admin only)
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'users'), limit(200)),
+          async (snap) => {
+            const cloudUsers: UserRecord[] = snap.docs.map((docSnap) => {
+              const d = docSnap.data();
+              return {
+                id: docSnap.id,
+                name: String(d.name || 'Customer'),
+                mobile: String(d.mobile || docSnap.id),
+                passwordHash: String(d.passwordHash || ''),
+                address: d.address ? String(d.address) : '',
+                createdAt: d.createdAt ? String(d.createdAt) : undefined,
+              };
+            });
+            const localUsers = await idbGetAll<UserRecord>('users').catch(() => []);
+            const mergedUsers = new Map<string, UserRecord>();
+            for (const lu of localUsers) mergedUsers.set(lu.id, lu);
+            for (const cu of cloudUsers) mergedUsers.set(cu.id, cu);
+            const items = Array.from(mergedUsers.values()).sort((a, b) =>
+              String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+            );
+            setUsers(items);
+            await idbReplaceAll('users', items).catch(() => undefined);
+          },
+          onErr(OperationType.LIST, 'users')
         )
       );
     }
@@ -730,7 +790,39 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const isComingSoonCategory = useCallback((cat: Category | undefined): boolean => {
+    if (!cat) return false;
+    if (typeof cat.comingSoon === 'boolean') return cat.comingSoon;
+    return ['grocery', 'clothing', 'gadgets'].includes(
+      (cat.name || '').trim().toLowerCase()
+    );
+  }, []);
+
+  const normalizeMobileDigits = (m?: string) => String(m || '').replace(/\D/g, '');
+
+  const userOrdersAll = useMemo(() => {
+    if (!currentUser) return [];
+    const myDigits = normalizeMobileDigits(currentUser.mobile);
+    if (!myDigits) return [];
+    return orders
+      .filter((o) => normalizeMobileDigits(o.userMobile || o.mobile) === myDigits)
+      .sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+  }, [orders, currentUser]);
+
+  const visibleUserOrders = useMemo(
+    () => userOrdersAll.slice(0, 5),
+    [userOrdersAll]
+  );
+
   const openCategory = (catId: string) => {
+    const targetCat = categoryMap.get(catId);
+    if (isComingSoonCategory(targetCat)) {
+      setComingSoonCategory(targetCat || null);
+      return;
+    }
     setSelectedCategoryId(catId);
     setSelectedSubcategory('__ALL__');
     setNavHighlight('category');
@@ -791,12 +883,21 @@ export default function App() {
     const order: Order = {
       ...rest,
       id: orderId,
+      userMobile: currentUser.mobile,
       customerName: payload.customerName.trim() || currentUser.name,
       mobile: (payload.mobile || currentUser.mobile).trim(),
+      deliveryMode: payload.deliveryMode === 'pickup' ? 'pickup' : 'delivery',
       status: 'Pending',
       createdAt: new Date().toISOString(),
     };
     await idbPut('orders', order);
+    if (
+      order.deliveryMode !== 'pickup' &&
+      order.address &&
+      !order.address.startsWith('Store PickUp')
+    ) {
+      await handleUpdateUserAddress(order.address, true);
+    }
     let syncedToCloud = false;
     try {
       await saveCloudOrder(order);
@@ -827,24 +928,81 @@ export default function App() {
     );
   };
 
+  const handleUpdateUserAddress = async (address: string, silent = false) => {
+    if (!currentUser) return;
+    const cleanAddr = address.trim();
+    try {
+      localStorage.setItem(`awrshop_addr_${currentUser.mobile}`, cleanAddr);
+    } catch {
+      // Ignore storage errors
+    }
+    const updatedAuth: AuthUser = { ...currentUser, address: cleanAddr };
+    setCurrentUser(updatedAuth);
+    try {
+      localStorage.setItem('awrshop_user', JSON.stringify(updatedAuth));
+    } catch {
+      // Ignore storage errors
+    }
+    try {
+      const existing = await idbGet<UserRecord>('users', currentUser.mobile);
+      if (existing) {
+        await idbPut('users', {
+          ...existing,
+          address: cleanAddr,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    } catch {
+      // Ignore idb errors
+    }
+    if (!silent) {
+      showToast('Delivery address saved for future orders', 'success');
+    }
+  };
+
   const handleUserRegister = async (
     name: string,
     mobile: string,
-    password: string
+    password: string,
+    address = ''
   ) => {
-    const existing = await idbGet<UserRecord>('users', mobile.trim());
+    const cleanMobile = mobile.trim().replace(/\D/g, '') || mobile.trim();
+    const cleanName = name.trim();
+    const cleanAddr = address.trim();
+    const existing = await idbGet<UserRecord>('users', cleanMobile);
     if (existing) {
       showToast('Mobile number already registered', 'error');
       return;
     }
     const passwordHash = await hashPasswordWithSalt(password);
-    await idbPut('users', {
-      id: mobile.trim(),
-      name: name.trim(),
-      mobile: mobile.trim(),
+    const nowIso = new Date().toISOString();
+    const record: UserRecord = {
+      id: cleanMobile,
+      name: cleanName,
+      mobile: cleanMobile,
       passwordHash,
-    });
-    const user = { name: name.trim(), mobile: mobile.trim() };
+      address: cleanAddr,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    await idbPut('users', record);
+    try {
+      await saveCloudUser(record);
+    } catch {
+      // Kept locally if offline
+    }
+    if (cleanAddr) {
+      try {
+        localStorage.setItem(`awrshop_addr_${cleanMobile}`, cleanAddr);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    const user: AuthUser = {
+      name: cleanName,
+      mobile: cleanMobile,
+      address: cleanAddr,
+    };
     setCurrentUser(user);
     localStorage.setItem('awrshop_user', JSON.stringify(user));
     setAuthOpen(false);
@@ -852,7 +1010,10 @@ export default function App() {
   };
 
   const handleUserLogin = async (mobile: string, password: string) => {
-    const user = await idbGet<UserRecord>('users', mobile.trim());
+    const cleanMobile = mobile.trim().replace(/\D/g, '') || mobile.trim();
+    const user =
+      (await idbGet<UserRecord>('users', cleanMobile)) ||
+      (await idbGet<UserRecord>('users', mobile.trim()));
     if (!user) {
       showToast('Account not found', 'error');
       return;
@@ -862,7 +1023,19 @@ export default function App() {
       showToast('Incorrect password', 'error');
       return;
     }
-    const authUser = { name: user.name, mobile: user.mobile };
+    let savedAddr = (user.address || '').trim();
+    if (!savedAddr) {
+      try {
+        savedAddr = localStorage.getItem(`awrshop_addr_${user.mobile}`) || '';
+      } catch {
+        savedAddr = '';
+      }
+    }
+    const authUser: AuthUser = {
+      name: user.name,
+      mobile: user.mobile,
+      address: savedAddr,
+    };
     setCurrentUser(authUser);
     localStorage.setItem('awrshop_user', JSON.stringify(authUser));
     setAuthOpen(false);
@@ -871,6 +1044,7 @@ export default function App() {
 
   const handleUserLogout = () => {
     setCurrentUser(null);
+    setExpandedUserOrderId(null);
     localStorage.removeItem('awrshop_user');
     showToast('Signed out', 'info');
   };
@@ -942,7 +1116,7 @@ export default function App() {
       return;
     }
     if (!revComment.trim()) return;
-    await idbPut('reviews', {
+    const review: Review = {
       id: 'rev-' + Date.now(),
       name: currentUser.name,
       rating: revRating,
@@ -950,11 +1124,24 @@ export default function App() {
       reply: '',
       status: 'pending',
       date: new Date().toISOString().split('T')[0],
-    });
+    };
+    await idbPut('reviews', review);
+    let synced = false;
+    try {
+      await saveCloudReviewSubmission(review);
+      synced = true;
+    } catch {
+      // Saved locally if offline
+    }
     setRevComment('');
     setReviewFormOpen(false);
     await reloadState();
-    showToast('Review submitted for approval', 'info');
+    showToast(
+      synced
+        ? 'Review sent for admin approval!'
+        : 'Review saved locally (pending connection)',
+      synced ? 'success' : 'info'
+    );
   };
 
   const openProduct = (product: Product) => {
@@ -1174,7 +1361,10 @@ export default function App() {
 
             {/* Category Product Sliders + Mid Ad Banner */}
             {categories.map((cat, idx) => {
-              const catItems = products.filter((p) => p.categoryId === cat.id);
+              const comingSoon = isComingSoonCategory(cat);
+              const catItems = comingSoon
+                ? []
+                : products.filter((p) => p.categoryId === cat.id);
               const adBanner =
                 idx > 0 && idx % 3 === 0 && adBanners.length > 0
                   ? adBanners[(Math.floor(idx / 3) - 1) % adBanners.length]
@@ -1600,14 +1790,14 @@ export default function App() {
           </div>
         )}
 
-        {/* Orders View */}
+        {/* Orders View (strictly scoped to logged-in user, latest 5 orders only) */}
         {activeView === 'orders' && (
           <div className="max-w-2xl mx-auto space-y-4 fade-in">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-2xl sm:text-3xl font-bold text-tealDeep">
                 Your Orders
               </h2>
-              {orders.length > 0 && !isAdmin && (
+              {currentUser && visibleUserOrders.length > 0 && !isAdmin && (
                 <button
                   type="button"
                   disabled={refreshingOrders}
@@ -1621,12 +1811,31 @@ export default function App() {
                 </button>
               )}
             </div>
-            {orders.length === 0 ? (
+            {!currentUser ? (
+              <div className="bg-surface rounded-2xl p-10 text-center space-y-3 shadow-card">
+                <p className="text-sm text-muted">
+                  Please login with your mobile number to view your orders.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setAuthOpen(true)}
+                  className="px-5 py-2.5 rounded-xl btn-primary text-white text-xs font-semibold cursor-pointer"
+                >
+                  Login to View Orders
+                </button>
+              </div>
+            ) : visibleUserOrders.length === 0 ? (
               <div className="bg-surface rounded-2xl p-10 text-center text-muted text-sm shadow-card">
-                No orders placed yet.
+                No orders placed from {currentUser.mobile} yet.
               </div>
             ) : (
-              orders.map((o) => {
+              <>
+                {userOrdersAll.length > 5 && (
+                  <p className="text-xs text-muted font-medium">
+                    Showing your last 5 orders ({userOrdersAll.length} total).
+                  </p>
+                )}
+                {visibleUserOrders.map((o) => {
                 const isOpen = expandedUserOrderId === o.id;
                 const itemsList = Array.isArray(o.items) ? o.items : [];
                 const pmLower = String(o.paymentMethod || '').toLowerCase();
@@ -1773,7 +1982,8 @@ export default function App() {
                     )}
                   </div>
                 );
-              })
+              })}
+              </>
             )}
           </div>
         )}
@@ -1880,10 +2090,13 @@ export default function App() {
       <CartDrawer
         open={cartOpen}
         items={cart}
+        products={products}
+        categories={categories}
         settings={settings}
         currentUser={currentUser}
         onClose={() => setCartOpen(false)}
         onUpdateQty={updateCartQty}
+        onSaveAddress={(addr) => void handleUpdateUserAddress(addr, true)}
         onPlaceOrder={placeOrder}
         onRequireLogin={() => {
           setCartOpen(false);
@@ -1900,6 +2113,7 @@ export default function App() {
         onClose={() => setAuthOpen(false)}
         onUserLogin={handleUserLogin}
         onUserRegister={handleUserRegister}
+        onUpdateUserAddress={(addr) => handleUpdateUserAddress(addr, false)}
         onUserLogout={handleUserLogout}
         onAdminPasswordLogin={handleAdminPasswordLogin}
         onAdminLogout={handleAdminLogout}
@@ -1911,6 +2125,107 @@ export default function App() {
         onClose={() => setInfoPageKey(null)}
       />
 
+      {/* Coming Soon Popup Modal (distinct rich color themes per category) */}
+      {comingSoonCategory && (() => {
+        const key = (comingSoonCategory.name || '').trim().toLowerCase();
+        const theme = key.includes('groc')
+          ? {
+              bg: 'bg-emerald-100',
+              border: 'border-emerald-700',
+              accent: 'bg-emerald-800 text-white',
+              text: 'text-emerald-950',
+              sub: 'text-emerald-900/80',
+            }
+          : key.includes('cloth')
+          ? {
+              bg: 'bg-fuchsia-100',
+              border: 'border-fuchsia-800',
+              accent: 'bg-fuchsia-900 text-white',
+              text: 'text-fuchsia-950',
+              sub: 'text-fuchsia-900/80',
+            }
+          : key.includes('gadget')
+          ? {
+              bg: 'bg-indigo-100',
+              border: 'border-indigo-800',
+              accent: 'bg-indigo-900 text-white',
+              text: 'text-indigo-950',
+              sub: 'text-indigo-900/80',
+            }
+          : key.includes('station')
+          ? {
+              bg: 'bg-amber-100',
+              border: 'border-amber-800',
+              accent: 'bg-amber-900 text-white',
+              text: 'text-amber-950',
+              sub: 'text-amber-900/80',
+            }
+          : key.includes('accessor')
+          ? {
+              bg: 'bg-rose-100',
+              border: 'border-rose-800',
+              accent: 'bg-rose-900 text-white',
+              text: 'text-rose-950',
+              sub: 'text-rose-900/80',
+            }
+          : {
+              bg: 'bg-teal-100',
+              border: 'border-teal-800',
+              accent: 'bg-teal-900 text-white',
+              text: 'text-teal-950',
+              sub: 'text-teal-900/80',
+            };
+        return (
+          <div
+            className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div
+              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+              onClick={() => setComingSoonCategory(null)}
+            />
+            <div
+              className={`relative w-full max-w-md ${theme.bg} border-4 ${theme.border} rounded-3xl p-7 sm:p-9 shadow-2xl text-center space-y-5 fade-in`}
+            >
+              <button
+                type="button"
+                onClick={() => setComingSoonCategory(null)}
+                aria-label="Close popup"
+                className="absolute top-3.5 right-3.5 w-9 h-9 rounded-full bg-black/15 hover:bg-black/25 text-ink flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <img
+                src={comingSoonCategory.image}
+                alt={comingSoonCategory.name}
+                className={`w-24 h-24 mx-auto rounded-2xl object-cover border-4 ${theme.border} shadow-md bg-white`}
+              />
+              <div className="space-y-2">
+                <p className={`text-sm font-extrabold uppercase tracking-[0.2em] ${theme.sub}`}>
+                  {comingSoonCategory.name}
+                </p>
+                <h3
+                  className={`font-display text-5xl sm:text-6xl font-black tracking-tight uppercase leading-none ${theme.text}`}
+                >
+                  COMING SOON
+                </h3>
+                <p className={`text-sm font-semibold pt-2 ${theme.sub}`}>
+                  We are curating the best {comingSoonCategory.name.toLowerCase()} collection for you. Stay tuned!
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setComingSoonCategory(null)}
+                className={`px-8 py-3 rounded-2xl ${theme.accent} text-sm font-extrabold tracking-wide shadow-md cursor-pointer hover:opacity-90`}
+              >
+                Got It
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
       <AdminDashboard
         open={adminOpen}
         settings={settings}
@@ -1920,6 +2235,7 @@ export default function App() {
         products={products}
         allReviews={allReviews}
         orders={orders}
+        users={users}
         visitorsToday={visitorCounts.today}
         visitorsTotal={visitorCounts.total}
         cloudConnected={cloudConnected}

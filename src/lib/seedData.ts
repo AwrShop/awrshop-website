@@ -140,6 +140,11 @@ export const SEED_SETTINGS: SiteSettings = {
   dialerNumber: '9059085972',
   deliveryCharge: 30,
   freeDeliveryThreshold: 299,
+  pickupEnabled: true,
+  pickupStoreName: 'AwrShop Store',
+  pickupAddress: 'Enter your store pickup address in Admin → General & UPI',
+  pickupHours: '9:00 AM – 8:00 PM (Daily)',
+  pickupMapUrl: '',
   upiOwnerName: 'AwrShop Store Owner',
   upiId: DEFAULT_UPI_ID,
   upiQrImage: DEFAULT_UPI_QR_IMAGE,
@@ -242,6 +247,7 @@ export const SEED_CATEGORIES: Category[] = [
     name: 'Grocery',
     image: IMG_HONEY,
     subcategories: ['Spices', 'Grains', 'Oils & Honey'],
+    comingSoon: true,
     order: 3,
   },
   {
@@ -249,6 +255,7 @@ export const SEED_CATEGORIES: Category[] = [
     name: 'Clothing',
     image: SVG_CLOTHING,
     subcategories: ['Men', 'Women', 'Ethnic'],
+    comingSoon: true,
     order: 4,
   },
   {
@@ -256,6 +263,7 @@ export const SEED_CATEGORIES: Category[] = [
     name: 'Gadgets',
     image: IMG_HEADPHONES,
     subcategories: ['Audio', 'Wearables', 'Chargers'],
+    comingSoon: true,
     order: 5,
   },
 ];
