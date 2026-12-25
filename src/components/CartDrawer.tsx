@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  CheckCircle2,
   Clock,
   ExternalLink,
   MapPin,
@@ -11,6 +12,7 @@ import {
   ShoppingBag,
   Smartphone,
   Store,
+  Trash2,
   Truck,
   X,
 } from 'lucide-react';
@@ -34,6 +36,7 @@ interface CartDrawerProps {
   currentUser: AuthUser | null;
   onClose: () => void;
   onUpdateQty: (productId: string, delta: number) => void;
+  onClearCart: () => Promise<void>;
   onSaveAddress?: (address: string) => void;
   onPlaceOrder: (
     order: Omit<Order, 'id' | 'createdAt' | 'status'> & { id?: string }
@@ -57,6 +60,7 @@ export function CartDrawer({
   currentUser,
   onClose,
   onUpdateQty,
+  onClearCart,
   onSaveAddress,
   onPlaceOrder,
   onRequireLogin,
@@ -70,7 +74,16 @@ export function CartDrawer({
   const [pickupError, setPickupError] = useState('');
   const [payMethod, setPayMethod] = useState<'COD' | 'UPI'>('COD');
   const [utr, setUtr] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [submittingAction, setSubmittingAction] = useState<'none' | 'whatsapp' | 'order'>('none');
+  const [confirmClearCart, setConfirmClearCart] = useState(false);
+  const [pendingWaOrder, setPendingWaOrder] = useState<{
+    orderId: string;
+    url: string;
+    payload: Omit<Order, 'id' | 'createdAt' | 'status'> & { id?: string };
+  } | null>(null);
+  const openedCheckoutAtRef = useRef(0);
+  const drawerBodyRef = useRef<HTMLDivElement | null>(null);
+  const submitting = submittingAction !== 'none';
 
   const pickupEnabled = settings.pickupEnabled !== false;
   const pickupStoreName = (settings.pickupStoreName || settings.brandName || 'AwrShop Store').trim();
@@ -127,6 +140,13 @@ export function CartDrawer({
       setPickupError('');
     }
   }, [pickupEnabled, hasNonVeggies, deliveryMode]);
+
+  useEffect(() => {
+    if (!open || items.length === 0) {
+      setConfirmClearCart(false);
+      if (items.length === 0) setPendingWaOrder(null);
+    }
+  }, [open, items.length]);
 
   if (!open) return null;
 
@@ -279,9 +299,11 @@ export function CartDrawer({
     link.rel = 'noopener noreferrer';
     link.click();
 
-    setSubmitting(true);
-    try {
-      await onPlaceOrder({
+    // Keep cart intact until the customer confirms they actually sent the message in WhatsApp
+    setPendingWaOrder({
+      orderId,
+      url,
+      payload: {
         id: orderId,
         customerName: custName || 'Customer',
         mobile: custMobile,
@@ -290,12 +312,26 @@ export function CartDrawer({
         items: [...items],
         total,
         paymentMethod: paymentLabel,
-      });
+      },
+    });
+    drawerBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    onToast(
+      'WhatsApp opened. Your cart is kept safe until you confirm you sent the order.',
+      'info'
+    );
+  };
+
+  const handleConfirmWhatsAppSent = async () => {
+    if (!pendingWaOrder || submitting) return;
+    setSubmittingAction('whatsapp');
+    try {
+      await onPlaceOrder(pendingWaOrder.payload);
+      setPendingWaOrder(null);
       setStep('cart');
       setDeliveryMode('delivery');
       setUtr('');
     } finally {
-      setSubmitting(false);
+      setSubmittingAction('none');
     }
   };
 
@@ -308,10 +344,12 @@ export function CartDrawer({
     }
   };
 
-  const handleSubmitOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitFinalOrder = async () => {
     if (!ensureLoggedIn()) return;
     if (!items.length || submitting) return;
+    // Guard against accidental double-tap / transition clicks when entering Checkout
+    if (Date.now() - openedCheckoutAtRef.current < 300) return;
+
     if (isPickupActive && hasNonVeggies) {
       const msg =
         'Store PickUp is available only for Fresh Veggies category items. Remove other items to use PickUp.';
@@ -319,10 +357,26 @@ export function CartDrawer({
       onToast(msg, 'error');
       return;
     }
+
+    const custName = (name.trim() || currentUser?.name || '').trim();
+    const custMobile = (mobile.trim() || currentUser?.mobile || '').trim();
     const storeLocText = pickupAddress || pickupStoreName;
     const custAddress = isPickupActive
       ? `Store PickUp — ${storeLocText}`
       : address.trim();
+
+    if (!custName) {
+      onToast('Please enter your full name', 'error');
+      return;
+    }
+    if (!custMobile) {
+      onToast('Please enter your mobile number', 'error');
+      return;
+    }
+    if (!isPickupActive && !custAddress) {
+      onToast('Please enter your delivery address', 'error');
+      return;
+    }
 
     if (!isPickupActive && custAddress) {
       try {
@@ -334,11 +388,11 @@ export function CartDrawer({
       }
       onSaveAddress?.(custAddress);
     }
-    setSubmitting(true);
+    setSubmittingAction('order');
     try {
       await onPlaceOrder({
-        customerName: name.trim() || currentUser?.name || 'Customer',
-        mobile: mobile.trim() || currentUser?.mobile || '',
+        customerName: custName,
+        mobile: custMobile,
         address: custAddress,
         deliveryMode: isPickupActive ? 'pickup' : 'delivery',
         items: [...items],
@@ -355,20 +409,33 @@ export function CartDrawer({
             : 'UPI Order'
           : 'COD Order',
       });
+      setPendingWaOrder(null);
       setStep('cart');
       setDeliveryMode('delivery');
       setUtr('');
     } finally {
-      setSubmitting(false);
+      setSubmittingAction('none');
     }
   };
 
-  const openCheckout = () => {
+  const handleSubmitOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitFinalOrder();
+  };
+
+  const openCheckout = (e?: React.MouseEvent<HTMLButtonElement>) => {
+    e?.preventDefault();
+    e?.stopPropagation();
     if (!ensureLoggedIn()) return;
     setName(currentUser?.name || name);
     setMobile(currentUser?.mobile || mobile);
     if (currentUser?.address) setAddress(currentUser.address);
+    setConfirmClearCart(false);
+    openedCheckoutAtRef.current = Date.now();
     setStep('checkout');
+    requestAnimationFrame(() => {
+      drawerBodyRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+    });
   };
 
   return (
@@ -395,53 +462,135 @@ export function CartDrawer({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
+        <div ref={drawerBodyRef} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
+          {pendingWaOrder && items.length > 0 && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5 space-y-2.5 shadow-sm fade-in">
+              <div className="flex items-start gap-2">
+                <MessageCircle className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="text-xs font-bold text-emerald-900">
+                    Did you send your WhatsApp order (#{pendingWaOrder.orderId})?
+                  </p>
+                  <p className="text-[11px] text-emerald-800/90 leading-relaxed">
+                    Your cart items are kept safe until you confirm. Tap below after pressing Send in WhatsApp.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleConfirmWhatsAppSent()}
+                  className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  {submittingAction === 'whatsapp' ? 'Saving...' : 'Yes, I Sent It'}
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => setPendingWaOrder(null)}
+                  className="py-2 px-3 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-[11px] font-semibold hover:bg-emerald-100/60 cursor-pointer"
+                >
+                  Keep Cart
+                </button>
+              </div>
+              <a
+                href={pendingWaOrder.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 hover:underline"
+              >
+                <ExternalLink className="w-3 h-3" />
+                Re-open WhatsApp message
+              </a>
+            </div>
+          )}
+
           {items.length === 0 ? (
             <div className="text-center py-16 text-muted text-sm">
               Your cart is empty. Add items to get started.
             </div>
           ) : step === 'cart' ? (
-            items.map((item) => (
-              <div
-                key={item.productId}
-                className="bg-white rounded-2xl p-3 shadow-card flex items-center gap-3 border border-amber-900/5"
-              >
-                <img
-                  src={item.image}
-                  alt={item.title}
-                  className="w-14 h-14 rounded-xl object-cover bg-canvas shrink-0"
-                />
-                <div className="flex-1 min-w-0">
-                  <h4 className="text-xs sm:text-sm font-bold text-ink truncate">
-                    {item.title}
-                  </h4>
-                  <p className="text-xs font-bold text-tealDeep mt-0.5 tabular-nums">
-                    {formatCurrency(item.price)}
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5 bg-canvas rounded-xl px-1.5 py-1">
+            <>
+              <div className="flex items-center justify-between gap-2 pb-1">
+                <span className="text-[11px] font-semibold text-muted">
+                  {items.length} {items.length === 1 ? 'item' : 'items'} in cart
+                </span>
+                {confirmClearCart ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await onClearCart();
+                        setConfirmClearCart(false);
+                        setPendingWaOrder(null);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-terracotta text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Confirm Clear
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearCart(false)}
+                      className="px-2 py-1 rounded-lg bg-white border border-amber-900/15 text-ink text-[11px] font-semibold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => onUpdateQty(item.productId, -1)}
-                    aria-label="Decrease quantity"
-                    className="w-6 h-6 rounded-lg bg-white text-tealDeep flex items-center justify-center cursor-pointer"
+                    onClick={() => setConfirmClearCart(true)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-terracotta hover:underline cursor-pointer"
                   >
-                    <Minus className="w-3 h-3" />
+                    <Trash2 className="w-3 h-3" />
+                    Clear Cart
                   </button>
-                  <span className="text-xs font-bold w-5 text-center tabular-nums">
-                    {item.qty}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onUpdateQty(item.productId, 1)}
-                    aria-label="Increase quantity"
-                    className="w-6 h-6 rounded-lg bg-white text-tealDeep flex items-center justify-center cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" />
-                  </button>
-                </div>
+                )}
               </div>
-            ))
+              {items.map((item) => (
+                <div
+                  key={item.productId}
+                  className="bg-white rounded-2xl p-3 shadow-card flex items-center gap-3 border border-amber-900/5"
+                >
+                  <img
+                    src={item.image}
+                    alt={item.title}
+                    className="w-14 h-14 rounded-xl object-cover bg-canvas shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <h4 className="text-xs sm:text-sm font-bold text-ink truncate">
+                      {item.title}
+                    </h4>
+                    <p className="text-xs font-bold text-tealDeep mt-0.5 tabular-nums">
+                      {formatCurrency(item.price)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 bg-canvas rounded-xl px-1.5 py-1">
+                    <button
+                      type="button"
+                      onClick={() => onUpdateQty(item.productId, -1)}
+                      aria-label="Decrease quantity"
+                      className="w-6 h-6 rounded-lg bg-white text-tealDeep flex items-center justify-center cursor-pointer"
+                    >
+                      <Minus className="w-3 h-3" />
+                    </button>
+                    <span className="text-xs font-bold w-5 text-center tabular-nums">
+                      {item.qty}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateQty(item.productId, 1)}
+                      aria-label="Increase quantity"
+                      className="w-6 h-6 rounded-lg bg-white text-tealDeep flex items-center justify-center cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </>
           ) : (
             <form
               id="awrshop-checkout-form"
@@ -733,17 +882,19 @@ export function CartDrawer({
             </div>
 
             {step === 'cart' ? (
-              <div className="grid grid-cols-2 gap-2">
+              <div key="cart-footer-actions" className="grid grid-cols-2 gap-2">
                 <button
+                  key="btn-wa-cart"
                   type="button"
                   disabled={submitting}
                   onClick={handleWhatsAppOrder}
                   className="py-2.5 rounded-xl btn-whatsapp text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   <MessageCircle className="w-4 h-4" />
-                  {submitting ? 'Saving...' : 'WhatsApp'}
+                  {submittingAction === 'whatsapp' ? 'Saving...' : 'WhatsApp'}
                 </button>
                 <button
+                  key="btn-open-checkout"
                   type="button"
                   onClick={openCheckout}
                   className="py-2.5 rounded-xl btn-primary text-white text-xs font-semibold cursor-pointer"
@@ -752,8 +903,9 @@ export function CartDrawer({
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-3 gap-2">
+              <div key="checkout-footer-actions" className="grid grid-cols-3 gap-2">
                 <button
+                  key="btn-wa-checkout"
                   type="button"
                   disabled={submitting}
                   onClick={handleWhatsAppOrder}
@@ -761,15 +913,16 @@ export function CartDrawer({
                   title="Send formatted order on WhatsApp"
                 >
                   <MessageCircle className="w-4 h-4" />
-                  {submitting ? 'Saving...' : 'WhatsApp'}
+                  {submittingAction === 'whatsapp' ? 'Saving...' : 'WhatsApp'}
                 </button>
                 <button
-                  type="submit"
-                  form="awrshop-checkout-form"
+                  key="btn-place-order"
+                  type="button"
                   disabled={submitting}
+                  onClick={() => void submitFinalOrder()}
                   className="col-span-2 py-3 rounded-xl btn-accent text-white text-sm font-bold shadow cursor-pointer disabled:opacity-60"
                 >
-                  {submitting
+                  {submittingAction === 'order'
                     ? 'Placing Order...'
                     : `Place Order · ${formatCurrency(total)}`}
                 </button>

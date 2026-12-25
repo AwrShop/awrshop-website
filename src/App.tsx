@@ -992,6 +992,12 @@ export default function App() {
     setCart(await idbGetAll<CartItem>('cart'));
   };
 
+  const clearCart = async () => {
+    await idbClear('cart');
+    setCart([]);
+    showToast('Cart cleared', 'info');
+  };
+
   const placeOrder = async (
     payload: Omit<Order, 'id' | 'createdAt' | 'status'> & { id?: string }
   ) => {
@@ -2369,6 +2375,7 @@ export default function App() {
         currentUser={currentUser}
         onClose={() => setCartOpen(false)}
         onUpdateQty={updateCartQty}
+        onClearCart={clearCart}
         onSaveAddress={(addr) => void handleUpdateUserAddress(addr, true)}
         onPlaceOrder={placeOrder}
         onRequireLogin={() => {
