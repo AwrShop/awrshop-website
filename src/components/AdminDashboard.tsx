@@ -70,12 +70,14 @@ import {
   DEFAULT_UPI_QR_IMAGE,
   DEFAULT_UPI_QR_SVG,
 } from '../lib/seedData';
+import { downloadStorefrontHtml } from '../lib/exportHtml';
 import {
   idbClear,
   idbDelete,
   idbPut,
   idbReplaceAll,
   measureAwrShopStorage,
+  optimizeAwrShopStorage,
 } from '../lib/db';
 
 interface AdminDashboardProps {
@@ -756,6 +758,28 @@ export function AdminDashboard({
                       {formatBytes(storage.localStorageBytes)}
                     </span>
                   </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-amber-900/10">
+                  <p className="text-[11px] text-muted">
+                    Reviews and user details are compact text; photos and old order thumbnails use most of the space.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await optimizeAwrShopStorage();
+                      await onReload();
+                      await refreshStorage();
+                      onToast(
+                        res.savedBytes > 0
+                          ? `Compressed & freed ${formatBytes(res.savedBytes)} (${formatBytes(res.beforeBytes)} → ${formatBytes(res.afterBytes)})`
+                          : `Storage already compact (${formatBytes(res.afterBytes)})`,
+                        'success'
+                      );
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-sage text-white text-[11px] font-bold hover:bg-sage/90 cursor-pointer shrink-0"
+                  >
+                    Optimize &amp; Compress Storage
+                  </button>
                 </div>
               </div>
             )}
@@ -2651,6 +2675,34 @@ export function AdminDashboard({
                     />
                   </label>
                 </div>
+              </div>
+
+              {/* Standalone Website HTML File Download */}
+              <div className="bg-white rounded-3xl p-5 shadow-card space-y-3">
+                <h4 className="font-display text-lg font-bold text-tealDeep">
+                  Download Website HTML File
+                </h4>
+                <p className="text-xs text-muted leading-relaxed">
+                  Download a single, ready-to-open <strong>.html</strong> copy of your store (brand, logo, banners, categories, products, WhatsApp order cart, UPI QR, and approved reviews). Works offline in any browser.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const kb = downloadStorefrontHtml({
+                      settings,
+                      heroSlides,
+                      adBanners,
+                      categories,
+                      products,
+                      reviews: allReviews,
+                    });
+                    onToast(`Downloaded website HTML file (${kb} KB)`, 'success');
+                  }}
+                  className="px-4 py-2.5 rounded-xl btn-accent text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download Website HTML (.html)
+                </button>
               </div>
             </div>
           )}

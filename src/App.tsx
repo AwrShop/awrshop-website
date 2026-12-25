@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronLeft,
@@ -94,7 +94,12 @@ import { ProductModal, type ProductVariantChoice } from './components/ProductMod
 import { CartDrawer, formatWhatsAppPhone } from './components/CartDrawer';
 import { AuthModal } from './components/AuthModal';
 import { InfoModal } from './components/InfoModal';
-import { AdminDashboard } from './components/AdminDashboard';
+
+const AdminDashboard = lazy(() =>
+  import('./components/AdminDashboard').then((m) => ({
+    default: m.AdminDashboard,
+  }))
+);
 
 interface ToastItem {
   id: number;
@@ -1451,6 +1456,8 @@ export default function App() {
           <img
             src={p.image}
             alt={p.title}
+            loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover transition-transform duration-500 hover:scale-105"
           />
@@ -1626,6 +1633,8 @@ export default function App() {
                       <img
                         src={cat.image}
                         alt={cat.name}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       />
@@ -1656,6 +1665,8 @@ export default function App() {
                       <img
                         src={adBanner.image}
                         alt={adBanner.title || 'Special collection'}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
@@ -2506,32 +2517,36 @@ export default function App() {
         );
       })()}
 
-      <AdminDashboard
-        open={adminOpen}
-        settings={settings}
-        heroSlides={heroSlides}
-        adBanners={adBanners}
-        categories={categories}
-        products={products}
-        allReviews={allReviews}
-        orders={orders}
-        users={users}
-        visitorsToday={visitorCounts.today}
-        visitorsTotal={visitorCounts.total}
-        cloudConnected={cloudConnected}
-        cloudQuotaExceeded={cloudQuotaExceeded}
-        adminEmail={fbUser?.email}
-        onClose={() => setAdminOpen(false)}
-        onLogout={handleAdminLogout}
-        onReload={async () => {
-          await reloadState();
-        }}
-        onShareProduct={(p) => {
-          setAdminOpen(false);
-          openProduct(p);
-        }}
-        onToast={showToast}
-      />
+      {adminOpen && (
+        <Suspense fallback={null}>
+          <AdminDashboard
+            open={adminOpen}
+            settings={settings}
+            heroSlides={heroSlides}
+            adBanners={adBanners}
+            categories={categories}
+            products={products}
+            allReviews={allReviews}
+            orders={orders}
+            users={users}
+            visitorsToday={visitorCounts.today}
+            visitorsTotal={visitorCounts.total}
+            cloudConnected={cloudConnected}
+            cloudQuotaExceeded={cloudQuotaExceeded}
+            adminEmail={fbUser?.email}
+            onClose={() => setAdminOpen(false)}
+            onLogout={handleAdminLogout}
+            onReload={async () => {
+              await reloadState();
+            }}
+            onShareProduct={(p) => {
+              setAdminOpen(false);
+              openProduct(p);
+            }}
+            onToast={showToast}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

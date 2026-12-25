@@ -179,3 +179,82 @@ export async function measureAwrShopStorage(): Promise<StorageReport> {
     breakdown,
   };
 }
+
+export async function optimizeAwrShopStorage(): Promise<{
+  beforeBytes: number;
+  afterBytes: number;
+  savedBytes: number;
+  reviewsCompacted: number;
+  usersCompacted: number;
+  ordersCompacted: number;
+}> {
+  const before = await measureAwrShopStorage();
+
+  // 1. Compact reviews (trim text, remove redundant empty fields, cap lengths)
+  const rawReviews = await idbGetAll<Record<string, unknown>>('reviews').catch(() => []);
+  const cleanReviews = rawReviews.map((r) => ({
+    id: String(r.id || ''),
+    name: String(r.name || 'Customer').trim().slice(0, 60),
+    rating: Math.max(1, Math.min(5, Number(r.rating || 5))),
+    date: String(r.date || '').trim().slice(0, 20),
+    status: r.status === 'pending' ? 'pending' : 'approved',
+    comment: String(r.comment || '').trim().replace(/\s+/g, ' ').slice(0, 400),
+    reply: String(r.reply || '').trim().replace(/\s+/g, ' ').slice(0, 300),
+  })).filter((r) => Boolean(r.id));
+  await idbReplaceAll('reviews', cleanReviews).catch(() => undefined);
+
+  // 2. Compact users (strip obsolete passwordHash / redundant keys, trim address)
+  const rawUsers = await idbGetAll<Record<string, unknown>>('users').catch(() => []);
+  const cleanUsers = rawUsers.map((u) => {
+    const entry: Record<string, unknown> = {
+      id: String(u.id || ''),
+      name: String(u.name || 'Customer').trim().slice(0, 80),
+      mobile: String(u.mobile || u.id || '').trim().slice(0, 24),
+    };
+    const addr = String(u.address || '').trim().replace(/\s+/g, ' ').slice(0, 250);
+    if (addr) entry.address = addr;
+    if (u.createdAt) entry.createdAt = String(u.createdAt).slice(0, 24);
+    if (u.authUid) entry.authUid = String(u.authUid).slice(0, 128);
+    return entry as { id: string };
+  }).filter((u) => Boolean(u.id));
+  await idbReplaceAll('users', cleanUsers).catch(() => undefined);
+
+  // 3. Compact orders (strip duplicated inline base64 images from closed/heavy orders; keep all text/totals)
+  const rawOrders = await idbGetAll<Record<string, unknown>>('orders').catch(() => []);
+  let ordersCompacted = 0;
+  const cleanOrders = rawOrders.map((o) => {
+    const isClosed = o.status === 'Delivered' || o.status === 'Cancelled';
+    const items = Array.isArray(o.items)
+      ? o.items.map((rawItem) => {
+          const item = (rawItem || {}) as Record<string, unknown>;
+          const img = String(item.image || '');
+          const dropInlineBase64 =
+            img.startsWith('data:image/') && (isClosed || img.length > 8000);
+          if (dropInlineBase64) ordersCompacted += 1;
+          return {
+            ...item,
+            title: String(item.title || '').trim().slice(0, 120),
+            image: dropInlineBase64 ? '' : img,
+          };
+        })
+      : [];
+    return {
+      ...o,
+      id: String(o.id || ''),
+      customerName: String(o.customerName || 'Customer').trim().slice(0, 80),
+      address: String(o.address || '').trim().replace(/\s+/g, ' ').slice(0, 250),
+      items,
+    };
+  }).filter((o) => Boolean(o.id));
+  await idbReplaceAll('orders', cleanOrders).catch(() => undefined);
+
+  const after = await measureAwrShopStorage();
+  return {
+    beforeBytes: before.totalBytes,
+    afterBytes: after.totalBytes,
+    savedBytes: Math.max(0, before.totalBytes - after.totalBytes),
+    reviewsCompacted: cleanReviews.length,
+    usersCompacted: cleanUsers.length,
+    ordersCompacted,
+  };
+}
